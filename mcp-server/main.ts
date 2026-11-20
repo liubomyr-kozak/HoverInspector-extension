@@ -1,3 +1,7 @@
+import { existsSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 
@@ -22,14 +26,34 @@ process.stderr.write(
   bridge.error ? `[hover-inspector-mcp] ${bridge.error}\n` : `[hover-inspector-mcp] waiting for the extension on 127.0.0.1:${port}\n`,
 );
 
+/**
+ * The skill's absolute path: agents in other projects cannot resolve a path relative to this repository. The
+ * built server lives in <repo>/dist/mcp-server/, the skill in <repo>/mcp-server/hover-inspector-cli/.
+ */
+const skillPath = resolve(dirname(fileURLToPath(import.meta.url)), "../../mcp-server/hover-inspector-cli/SKILL.md");
+const skillLocation = existsSync(skillPath) ? skillPath : "mcp-server/hover-inspector-cli/SKILL.md in the Hover Inspector repository";
+
 const server = new McpServer(
-  { name: "hover-inspector", version: "1.0.0" },
+  { name: "hover-inspector", version: "1.1.0" },
   {
-    instructions:
-      "Tools of the Hover Inspector browser extension, running in the user's own browser. Prefer them to " +
-      "guessing: audit_design gives a page's real palette and type scale, CSS snapshots and compare_css_snapshots " +
-      "show what changed in styles, take_screenshot shows the page, and the scenario tools read, save and replay " +
-      "the user's browser automation. Tools that read a page open the Hover Inspector panel in that tab.",
+    instructions: [
+      // Front-loaded: clients cut long instructions, and some match tool searches only against the beginning
+      "Use these tools for any browser evidence or check in the user's real browser: screenshots, a GIF or video " +
+        "of a flow, reproducing a bug, verifying a UI change, page styles, console and network. Use them instead " +
+        "of the hover-inspector CLI or other browser tools; the CLI is only for when the user asks for it.",
+      "Evidence for anything the user does on a page (click, open, type, change state) is a GIF of the whole " +
+        "flow; a PNG alone is only for a static state.",
+      "Order: 1) list_tabs, pick the tab (never guess tabId); 2) find elements as text: capture_css_snapshot + " +
+        "get_css_snapshot (maxDepth) give XPaths; 3) dry run: the whole flow in one run_steps without recordGif, " +
+        "with waitElementVisible after each action and getText for text to check; read get_scenario_run (status, " +
+        "error, texts) and fix failing steps; 4) only after a passing dry run, the same steps once with recordGif " +
+        "(poll get_scenario_run until gif.status is saved); 5) open the GIF once, then report. Check with text " +
+        "answers, not screenshots: take_screenshot only when the text cannot explain a failure.",
+      "Work in the app as the user already runs it (same tab, server and environment); if it is unclear what to " +
+        "launch, ask the user. Ask before submitting, saving, deleting or typing the user's data.",
+      `Full workflow and reference: the hover-inspector-cli skill, ${skillLocation}.`,
+      "Tools that read a page open the Hover Inspector panel in that tab; screenshots and GIFs leave it out.",
+    ].join(" "),
   },
 );
 registerTools(server, bridge);

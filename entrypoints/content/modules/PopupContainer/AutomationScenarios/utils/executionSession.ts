@@ -36,6 +36,10 @@ export interface ExecutionSession {
   // failure: the history then counts only the steps that ran
   startedFromStep?: number;
   retry?: boolean;
+  // The GIF recording (a background session id) this playback adds frames to, on every page it spans
+  recordingId?: string;
+  // An AI agent's run: the folder the MCP server writes the GIF into (see gifRecording/agentGif.ts)
+  agentGifDir?: string;
 }
 
 export interface ExecutionHandoff {

@@ -7,8 +7,10 @@ import {
   PROD_SCRIPT_INJECTED,
   SCRIPT_INJECTION_ERROR,
   HOVER_INSPECTOR_MCP_CALL,
+  HOVER_INSPECTOR_STOP_GIF,
 } from "@entrypoints/shared/globalEvents.ts";
 import type { ContentCall, ContentCallResult } from "@entrypoints/core/mcp/types";
+import type { GifStopAnswer } from "@entrypoints/shared/gifRecording/types";
 
 interface ProtocolMap {
   getStringLength(s: string): number;
@@ -32,6 +34,8 @@ interface ProtocolMap {
   [SCRIPT_INJECTION_ERROR](data: { error: string; timestamp: number }): { received: boolean };
 
   [HOVER_INSPECTOR_MCP_CALL](call: ContentCall): ContentCallResult;
+
+  [HOVER_INSPECTOR_STOP_GIF](data: null): GifStopAnswer;
 }
 
 export const { sendMessage, onMessage } = defineExtensionMessaging<ProtocolMap>();

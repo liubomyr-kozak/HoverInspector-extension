@@ -1,13 +1,16 @@
 import React, { useId, useState } from "react";
 import styled from "styled-components";
 import { InputNumber, Switch } from "antd";
-import { IconPlugConnected } from "@tabler/icons-react";
+import { IconExternalLink, IconPlugConnected } from "@tabler/icons-react";
 
 import { tokens } from "@entrypoints/shared/styles/tokens";
 import { McpBridgeState } from "@entrypoints/core/mcp/types";
 import { isValidPort } from "@entrypoints/core/mcp/protocol";
 
 import { useMcpBridge } from "./useMcpBridge";
+
+/** The MCP server's folder: download, build and connect instructions */
+const MCP_SERVER_URL = "https://github.com/liubomyr-kozak/HoverInspector-extension/tree/master/mcp-server";
 
 const StatusDot = styled.span<{ $connected: boolean }>`
   flex: none;
@@ -18,8 +21,8 @@ const StatusDot = styled.span<{ $connected: boolean }>`
 `;
 
 /**
- * Extension-wide setting in the launcher menu: turns the MCP bridge on or off, so AI agents (Claude Code,
- * Codex, Cursor...) running the Hover Inspector MCP server on this computer can use the extension's tools.
+ * Extension-wide setting in the launcher menu: turns the MCP bridge on or off, so AI agents running the
+ * Hover Inspector MCP server on this computer can use the extension's tools.
  */
 export const McpBridgeSetting: React.FC = () => {
   const { settings, status, update } = useMcpBridge();
@@ -53,10 +56,17 @@ export const McpBridgeSetting: React.FC = () => {
           aria-describedby={hintId}
         />
       </div>
-      {/* Under the label, not under the switch, and narrow: the menu is wide and a full-width line is hard to read */}
-      <p id={hintId} className="m-0 mt-0.5 max-w-[52ch] pl-6 text-xs leading-snug text-gray-500">
-        Lets AI agents on this computer use palettes, snapshots, screenshots and scenarios. Local only
-        (127.0.0.1), off by default.
+      <p id={hintId} className="m-0 mt-0.5 pl-6 text-xs leading-snug text-gray-600">
+        For AI agents on this computer.{" "}
+        <a
+          href={MCP_SERVER_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-0.5 text-blue-600 hover:text-blue-700"
+        >
+          Get the MCP server
+          <IconExternalLink size={12} aria-hidden="true" />
+        </a>
       </p>
 
       {settings.enabled && (

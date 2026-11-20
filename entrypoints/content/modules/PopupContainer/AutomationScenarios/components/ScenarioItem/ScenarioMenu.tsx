@@ -10,6 +10,7 @@ import {
   IconFolderOff,
   IconFolderSymlink,
   IconTrash,
+  IconVideo,
 } from "@tabler/icons-react";
 import { useSelector } from "react-redux";
 import { selectScenarios } from "@entrypoints/content/store/automation/automation.slice.ts";
@@ -30,7 +31,7 @@ interface ScenarioMenuProps {
  * Component for rendering the scenario menu with actions
  */
 const ScenarioMenu: React.FC<ScenarioMenuProps> = ({ id, anyExecuting }) => {
-  const { editScenario, deleteScenario, duplicateScenario } = useScenarioActions();
+  const { editScenario, deleteScenario, duplicateScenario, playScenario } = useScenarioActions();
   const { folders, moveScenarioToFolder } = useScenarioFolders();
   const scenarios = useSelector(selectScenarios);
   const [open, setOpen] = useState(false);
@@ -100,6 +101,18 @@ const ScenarioMenu: React.FC<ScenarioMenuProps> = ({ id, anyExecuting }) => {
               >
                 <IconCopy size={18} style={{ marginRight: "8px" }} />
                 <span>Duplicate</span>
+              </MenuItemButton>
+
+              {/* Plays the scenario once with GIF recording on; the "Record GIF" preference stays as it is */}
+              <MenuItemButton
+                onClick={() => {
+                  setOpen(false);
+                  playScenario(id, undefined, undefined, { recordGif: true });
+                }}
+                disabled={anyExecuting}
+              >
+                <IconVideo size={18} style={{ marginRight: "8px" }} aria-hidden />
+                <span>Record as GIF</span>
               </MenuItemButton>
 
               {folderIds.length > 0 && (

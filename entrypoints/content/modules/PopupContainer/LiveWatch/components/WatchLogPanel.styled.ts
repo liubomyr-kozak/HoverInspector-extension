@@ -4,6 +4,18 @@ import { tokens } from "@entrypoints/shared/styles/tokens";
 /** Fixed row height: the list only renders the rows in view, so it stays fast with thousands of them */
 export const ROW_HEIGHT = 34;
 
+/**
+ * The least the groups area may be dragged to: its 28px header and two collapsed rows of 56px. A saved height below
+ * it is ignored.
+ */
+export const DOCK_MIN_HEIGHT = 140;
+
+/** The share of the panel body the groups take when nobody set a height */
+export const DOCK_DEFAULT_SHARE = 0.45;
+
+/** The share of the panel body the groups take while one group shows its steps: the timeline needs the room */
+export const DOCK_EXPANDED_SHARE = 0.7;
+
 const pulse = keyframes`
   50% { opacity: 0.35; }
 `;
@@ -38,8 +50,9 @@ export const LiveDot = styled.span<{ $on: boolean }>`
 
 export const ListViewport = styled.div`
   position: relative;
-  flex: 1 1 auto;
-  /* Repeats and suggestions under it never squeeze the log shut */
+  /* Zero basis: the log takes what the groups leave, however many rows it has */
+  flex: 1 1 0;
+  /* The groups under it never squeeze the log shut */
   min-height: ${ROW_HEIGHT * 4}px;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -48,33 +61,42 @@ export const ListViewport = styled.div`
 `;
 
 /**
- * Repeats and suggestions under the log. On their own they take at most 40% of the panel; the splitter sets
- * a height, and "whole panel" lets them fill it. Past that they scroll inside.
+ * The action groups and suggestions under the log. Unset, they are as tall as their rows need, up to `$max` pixels
+ * (45% of the panel body, 70% while a group shows its steps); the splitter sets a height. Past that they scroll
+ * inside, so no row is ever cut without a scrollbar. `$full`: they take everything the log leaves (the log is hidden).
  */
-export const DockArea = styled.div<{ $full: boolean; $height: number }>`
+export const DockArea = styled.div<{ $height: number; $max: number; $expanded: boolean; $full: boolean }>`
   display: flex;
   flex-direction: column;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  ${({ $full, $height }) =>
+  /* Our own reveal decides where the dock scrolls; the browser's anchoring must not move it after an expansion */
+  overflow-anchor: none;
+  ${({ $height, $max, $expanded, $full }) =>
     $full
       ? css`
-          flex: 1 1 auto;
+          flex: 1 1 0;
         `
       : $height
         ? css`
-            /* The list gives way, down to its four rows (the splitter keeps the height within that) */
+            /* The log gives way, down to its four rows (the splitter keeps the height within that) */
             flex: none;
             height: ${$height}px;
           `
         : css`
-            flex: 0 1 auto;
-            max-height: 40%;
+            /* Never shrunk by the log: the height is the content's, up to the cap */
+            flex: none;
+            max-height: ${$max ? `${$max}px` : `${($expanded ? DOCK_EXPANDED_SHARE : DOCK_DEFAULT_SHARE) * 100}%`};
+            transition: max-height 150ms ease;
+
+            @media (prefers-reduced-motion: reduce) {
+              transition: none;
+            }
           `}
 `;
 
-/** Drag (or arrow keys) to share the panel between the log and the repeats */
+/** Drag (or arrow keys) to share the panel between the log and the groups */
 export const Splitter = styled.div`
   flex: none;
   position: relative;

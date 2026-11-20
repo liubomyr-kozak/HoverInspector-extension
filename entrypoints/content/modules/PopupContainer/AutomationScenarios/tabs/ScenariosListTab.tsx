@@ -21,6 +21,7 @@ import {
 } from "../../../../store/automation/automation.saga.action";
 
 import ScenarioList from "../components/ScenarioList.tsx";
+import { ManualGifRecorder } from "../components/ManualGifRecorder";
 import AddScenarioForm from "../components/AddScenarioForm";
 import {
   ScenarioPortalFooterButtons,
@@ -70,50 +71,44 @@ const ScenariosListTab: React.FC = () => {
     );
   }
 
+  const startRecordingButton = (
+    <Button
+      onClick={startRecording}
+      icon={
+        <span className="flex items-center">
+          <IconRecordMail size={18} />
+        </span>
+      }
+      type="primary"
+      danger
+      style={{ fontWeight: 600, flex: 1 }}
+    >
+      Start recording
+    </Button>
+  );
+
   if (!recording && !isEditingScenario) {
     return (
       <div className="flex flex-col">
         <ScenarioList />
 
-        <div style={{ display: "flex", gap: "10px", marginTop: "16px" }}>
-          {!isScenarioCreated && (
-            <Button
-              onClick={startRecording}
-              icon={
-                <span className="flex items-center">
-                  <IconRecordMail size={18} />
-                </span>
-              }
-              type="primary"
-              danger
-              style={{ fontWeight: 600, flex: 3 }}
-            >
-              Start recording
-            </Button>
-          )}
-          {isScenarioCreated && (
-            <ScenarioPortalFooterButtons portalId={PortalId.INITIAL}>
-              <AutomationFooterContainer>
-                <div className="flex justify-end w-full">
-                  <Button
-                    onClick={startRecording}
-                    icon={
-                      <span className="flex items-center">
-                        <IconRecordMail size={18} />
-                      </span>
-                    }
-                    type="primary"
-                    danger
-                    style={{ fontWeight: 600 }}
-                  >
-                    Start recording
-                  </Button>
-                </div>
-              </AutomationFooterContainer>
-            </ScenarioPortalFooterButtons>
-          )}
-        </div>
-
+        {/* The two ways to record, side by side: the GIF of the user's own clicks, or a scenario */}
+        {!isScenarioCreated && (
+          <div className="mt-4 flex w-full gap-2">
+            <ManualGifRecorder />
+            {startRecordingButton}
+          </div>
+        )}
+        {isScenarioCreated && (
+          <ScenarioPortalFooterButtons portalId={PortalId.INITIAL}>
+            <AutomationFooterContainer>
+              <div className="flex w-full gap-2">
+                <ManualGifRecorder />
+                {startRecordingButton}
+              </div>
+            </AutomationFooterContainer>
+          </ScenarioPortalFooterButtons>
+        )}
       </div>
     );
   }

@@ -1,3 +1,4 @@
+import { EXTENSION_UI_ATTRIBUTE } from "@entrypoints/shared/gifRecording/hiddenUi";
 import { Observable } from "rxjs";
 import { share } from "rxjs/operators";
 
@@ -58,6 +59,8 @@ class HighlightOverlayManager {
       display: "none",
       boxSizing: "border-box",
     });
+    // Lets a GIF frame leave the highlight out (see shared/gifRecording/hiddenUi.ts)
+    this.overlay.setAttribute(EXTENSION_UI_ATTRIBUTE, "");
     document.body.appendChild(this.overlay);
 
     // Add CSS keyframes for blink animation

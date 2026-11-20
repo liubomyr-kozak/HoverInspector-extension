@@ -38,6 +38,8 @@ export interface AutomationState {
 
   // Stored values from getText steps
   storedValues: { [key: string]: string };
+  /** Keys whose stored value was read from a password field: never shown to AI agents */
+  secretStoredKeys: string[];
 
   // Loading states
   loading: boolean;
@@ -104,6 +106,7 @@ const initialState: AutomationState = {
   triggers: {},
   executionHistory: {},
   storedValues: {},
+  secretStoredKeys: [],
 
   // Loading states
   loading: true,
@@ -478,14 +481,19 @@ const automationSlice = createSlice({
     },
 
     // Stored values actions
-    setStoredValue(state, action: PayloadAction<{ key: string; value: string }>) {
-      state.storedValues[action.payload.key] = action.payload.value;
+    setStoredValue(state, action: PayloadAction<{ key: string; value: string; secret?: boolean }>) {
+      const { key, value, secret } = action.payload;
+      state.storedValues[key] = value;
+      state.secretStoredKeys = state.secretStoredKeys.filter((stored) => stored !== key);
+      if (secret) state.secretStoredKeys.push(key);
     },
     clearStoredValue(state, action: PayloadAction<string>) {
       delete state.storedValues[action.payload];
+      state.secretStoredKeys = state.secretStoredKeys.filter((stored) => stored !== action.payload);
     },
     clearAllStoredValues(state) {
       state.storedValues = {};
+      state.secretStoredKeys = [];
     },
 
     // Execution History actions

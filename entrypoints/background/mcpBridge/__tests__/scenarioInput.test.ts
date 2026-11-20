@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { StepType, type Scenario } from "@entrypoints/content/modules/PopupContainer/AutomationScenarios/types";
-import { newScenarioId, parseScenarioInput, parseStep } from "../scenarioInput";
+import { newScenarioId, parseScenarioInput, parseStep, parseSteps } from "../scenarioInput";
 
 const existing: Scenario = {
   title: "Log in",
@@ -24,6 +24,12 @@ describe("parseStep", () => {
     expect(() => parseStep({ type: "teleport" }, 1)).toThrow(/Step 2/);
     expect(() => parseStep({ type: "" }, 0)).toThrow(/type/);
     expect(() => parseStep("click", 0)).toThrow(/object/);
+  });
+
+  it("enables an agent's navigate step unless it says otherwise", () => {
+    expect(parseStep({ type: "navigate", value: "https://a.test/" }, 0).enableNavigation).toBe(true);
+    expect(parseStep({ type: "navigate", value: "https://a.test/", enableNavigation: false }, 0).enableNavigation).toBe(false);
+    expect(parseStep({ type: "click", xpath: "//a" }, 0)).not.toHaveProperty("enableNavigation");
   });
 
   it("rejects non-string values", () => {
@@ -59,5 +65,15 @@ describe("parseScenarioInput", () => {
 describe("newScenarioId", () => {
   it("uses the panel's format", () => {
     expect(newScenarioId()).toMatch(/^sc_[a-z][0-9a-f]{15}$/);
+  });
+});
+
+describe("parseSteps", () => {
+  it("parses run_steps' list", () => {
+    expect(parseSteps([{ type: "click", xpath: "//button" }])).toEqual([{ type: "click", xpath: "//button" }]);
+  });
+
+  it.each([[undefined], ["click"], [[]], [[{ type: "explode" }]]])("refuses %j", (raw) => {
+    expect(() => parseSteps(raw)).toThrow();
   });
 });

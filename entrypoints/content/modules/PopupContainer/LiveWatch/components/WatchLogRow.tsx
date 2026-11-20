@@ -1,7 +1,8 @@
 import React, { memo } from "react";
-import { IconArrowBackUp, IconExternalLink, IconForms, IconKeyboard, IconPointer, IconRefresh, IconSelector, IconWorld } from "@tabler/icons-react";
+import { IconArrowBackUp, IconExternalLink, IconRefresh } from "@tabler/icons-react";
 import { NavigationKind, WatchEvent, WatchEventKind, WatchLogItem } from "../types";
 import { describeEventParts } from "../utils/patterns";
+import { KIND_ICONS } from "./stepIcons";
 import { Chip, Row, RowIcon, RowMeta, RowNumber, RowText, RowTime } from "./WatchLogPanel.styled";
 
 interface WatchLogRowProps {
@@ -15,13 +16,6 @@ interface WatchLogRowProps {
   onHover: (event: WatchEvent | null) => void;
 }
 
-const KIND_ICONS: Record<WatchEventKind, React.ComponentType> = {
-  [WatchEventKind.CLICK]: IconPointer,
-  [WatchEventKind.INPUT]: IconForms,
-  [WatchEventKind.SELECT]: IconSelector,
-  [WatchEventKind.KEY_PRESS]: IconKeyboard,
-  [WatchEventKind.NAVIGATE]: IconWorld,
-};
 
 const NAVIGATION_ICONS: Partial<Record<NavigationKind, React.ComponentType>> = {
   [NavigationKind.RELOAD]: IconRefresh,

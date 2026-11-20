@@ -2,10 +2,16 @@ import { Ext } from "@entrypoints/features/extension/Ext";
 import { LIVE_WATCH_SETTINGS_KEY } from "@entrypoints/core/constants/automation.ts";
 import {
   CaptureAnswer,
+  UnconfirmedEventsMessage,
   isCaptureQuery,
+  isUnconfirmedEventsMessage,
+  sanitizeUnconfirmed,
   LIVE_WATCH_CAPTURE_SCRIPT_FILE,
   LIVE_WATCH_CAPTURE_SCRIPT_ID,
 } from "@entrypoints/content/modules/PopupContainer/LiveWatch/captureProtocol.ts";
+
+import { LIVE_WATCH_REPLAY_KEY, sanitizeReplay } from "@entrypoints/content/modules/PopupContainer/LiveWatch/replaySession.ts";
+import { chunkKey, newChunkId, valuesKey } from "@entrypoints/content/modules/PopupContainer/LiveWatch/watchLogStorage.ts";
 
 /**
  * Background side of live watching:
@@ -54,6 +60,30 @@ async function answerCaptureQuery(tabId: number): Promise<CaptureAnswer> {
   return { capture: isEnabled(stored[LIVE_WATCH_SETTINGS_KEY]) && Ext.session.isActive(tabId), tabId };
 }
 
+const originOf = (sender: chrome.runtime.MessageSender): string | null => {
+  if (sender.origin) return sender.origin;
+  try {
+    return sender.url ? new URL(sender.url).origin : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * A page left before the answer came: its queued events are written here, to a chunk of their own (the
+ * log reader sorts events by time), if the tab is watched
+ */
+async function saveUnconfirmed(message: UnconfirmedEventsMessage, sender: chrome.runtime.MessageSender, tabId: number) {
+  const answer = await answerCaptureQuery(tabId);
+  if (!answer.capture) return;
+  const stored = await chrome.storage.local.get(LIVE_WATCH_REPLAY_KEY);
+  const { events, values } = sanitizeUnconfirmed(message, originOf(sender), sanitizeReplay(stored[LIVE_WATCH_REPLAY_KEY]), tabId);
+  if (!events.length) return;
+  const chunkId = newChunkId(events[0].time);
+  await chrome.storage.local.set({ [chunkKey(chunkId)]: events });
+  if (Object.keys(values).length) await chrome.storage.session.set({ [valuesKey(chunkId)]: values });
+}
+
 export function registerLiveWatchCapture() {
   chrome.storage.session
     ?.setAccessLevel?.({ accessLevel: "TRUSTED_AND_UNTRUSTED_CONTEXTS" })
@@ -69,6 +99,13 @@ export function registerLiveWatchCapture() {
   });
 
   chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
+    if (isUnconfirmedEventsMessage(message)) {
+      const tabId = sender.tab?.id;
+      if (sender.id === chrome.runtime.id && tabId !== undefined && sender.frameId === 0) {
+        saveUnconfirmed(message, sender, tabId).catch(() => undefined);
+      }
+      return false;
+    }
     if (!isCaptureQuery(message)) return false;
     const tabId = sender.tab?.id;
     if (sender.id !== chrome.runtime.id || tabId === undefined || sender.frameId !== 0) {

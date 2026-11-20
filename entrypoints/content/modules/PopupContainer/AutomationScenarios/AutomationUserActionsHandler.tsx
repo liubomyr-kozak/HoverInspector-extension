@@ -1,3 +1,4 @@
+import { EXTENSION_UI_ATTRIBUTE } from "@entrypoints/shared/gifRecording/hiddenUi";
 import React, { useEffect, useLayoutEffect, useRef } from "react";
 import { useDispatch, useSelector, useStore } from "react-redux";
 import {
@@ -68,6 +69,8 @@ function showFeedback(text: string, color: string, duration: number): Feedback {
     borderRadius: "4px",
     zIndex: "2147483647",
   });
+  // In the page, outside the extension's shadow root: marked so a GIF frame can leave it out
+  feedbackElement.setAttribute(EXTENSION_UI_ATTRIBUTE, "");
   document.body.appendChild(feedbackElement);
   const timeoutId = window.setTimeout(() => feedbackElement.remove(), duration);
   return { element: feedbackElement, timeoutId };

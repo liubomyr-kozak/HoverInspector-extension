@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DetectedPattern, WatchEvent, WatchEventKind } from "../../types";
-import { groupByRoute, routeOf } from "../routes";
-
-const pattern = (id: string, url: string): DetectedPattern => {
-  const event: WatchEvent = { id, kind: WatchEventKind.CLICK, xpath: "//a", label: id, origin: "https://a.io", time: 1, url };
-  return { id, events: [event], occurrences: 2, lastEnd: 1 };
-};
+import { isAncestorRoute, isParentRoute, routeLabel, routeOf } from "../routes";
 
 describe("routeOf", () => {
   it("drops the origin, the query and record ids", () => {
@@ -22,18 +16,19 @@ describe("routeOf", () => {
   });
 });
 
-describe("groupByRoute", () => {
-  it("puts the current page first and keeps the order of the chains", () => {
-    const patterns = [
-      pattern("a", "https://a.io/admin"),
-      pattern("b", "https://a.io/org/5/venue/9/configurations"),
-      pattern("c", "https://a.io/admin"),
-      pattern("d", "https://a.io/org/13/venue/2/configurations?flow=x"),
-    ];
-    const groups = groupByRoute(patterns, "/org/:id/venue/:id/configurations");
-    expect(groups.map((group) => [group.route, group.current, group.patterns.map((p) => p.id)])).toEqual([
-      ["/org/:id/venue/:id/configurations", true, ["b", "d"]],
-      ["/admin", false, ["a", "c"]],
-    ]);
+describe("route helpers", () => {
+  it("labels a page by its last segment that is not a record", () => {
+    expect(routeLabel("/a/:id/configurations")).toBe("configurations");
+    expect(routeLabel("/a/:id")).toBe("a");
+    expect(routeLabel("/")).toBe("Home");
+  });
+
+  it("tells ancestors and the page right above", () => {
+    expect(isAncestorRoute("/a/:id", "/a/:id/b/c")).toBe(true);
+    expect(isAncestorRoute("/a", "/ab/c")).toBe(false);
+    expect(isAncestorRoute("/a", "/a")).toBe(false);
+    expect(isAncestorRoute("/", "/a")).toBe(true);
+    expect(isParentRoute("/a", "/a/b")).toBe(true);
+    expect(isParentRoute("/a", "/a/b/c")).toBe(false);
   });
 });

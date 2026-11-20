@@ -1,4 +1,4 @@
-import { call, put, select, takeLatest, takeEvery, take } from "redux-saga/effects";
+import { call, put, select, spawn, takeLatest, takeEvery, take } from "redux-saga/effects";
 import { automationActions, ScenarioStatus } from "./automation.slice.ts";
 import { sagaEnhancer } from "@entrypoints/core/libs/sagaEnhancer.ts";
 import { eventChannel, END } from "redux-saga";
@@ -22,7 +22,12 @@ import {
   saveScheduleToLocalStorage,
   saveTriggerToLocalStorage,
 } from "../../modules/PopupContainer/AutomationScenarios/utils/storage.ts";
-import { ExecutionLogEntry, ExecutionStatus, Scenario } from "../../modules/PopupContainer/AutomationScenarios/types";
+import {
+  ExecutionLogEntry,
+  ExecutionStatus,
+  Scenario,
+  type ScenarioStep,
+} from "../../modules/PopupContainer/AutomationScenarios/types";
 import {
   executeSteps,
   getStepDescription,
@@ -45,6 +50,23 @@ import {
 import { createExecutionHistoryEntry, formatStepError } from "../../modules/PopupContainer/AutomationScenarios/utils/executionHistory.ts";
 import ExtensionStorageManager from "@entrypoints/core/services/storage/ExtensionStorageManager.ts";
 import { injectScript } from "@entrypoints/shared/utils/scriptInjection.ts";
+import { toast } from "react-toastify";
+import {
+  adoptGifRecording,
+  getGifRecorderState,
+  isGifRecordingActive,
+  startGifRecording,
+} from "@entrypoints/shared/gifRecording/client";
+import { GifRecordingMode, type GifCueStyle } from "@entrypoints/shared/gifRecording/types";
+import {
+  clearDraftRunMarker,
+  saveDraftRunMarker,
+} from "../../modules/PopupContainer/AutomationScenarios/utils/gifRecording/draftRunMarker.ts";
+import {
+  discardRecordedGif,
+  saveRecordedGif,
+} from "../../modules/PopupContainer/AutomationScenarios/utils/gifRecording/saveRecordedGif.ts";
+import { failAgentGif } from "@entrypoints/content/modules/PopupContainer/AutomationScenarios/utils/gifRecording/agentGif";
 
 // Load Scenarios
 export const loadScenariosWatcher = sagaEnhancer(function* loadScenariosWatcherEnhancer() {
@@ -516,10 +538,18 @@ export const playScenarioWatcher = sagaEnhancer(function* playScenarioWatcherFn(
     triggerId?: string;
     // "Retry from step N" after a failure (for the history)
     retry?: boolean;
+    // The GIF recording this playback continues after a page load or in a new tab (see ExecutionSession)
+    recordingId?: string;
+    // Record this run as a GIF (the scenario menu's "Record as GIF")
+    recordGif?: boolean;
+    // An AI agent's run: the MCP server writes the GIF into this folder instead of a browser download
+    agentGifDir?: string;
+    // How the GIF draws the actions (an AI agent's choice; default: the cursor)
+    gifStyle?: GifCueStyle;
   };
 }) {
   try {
-    const { id, startFromStep = 0, singleStep = false, triggerId } = action.payload;
+    const { id, startFromStep = 0, singleStep = false, triggerId, agentGifDir } = action.payload;
     const triggerType = action.payload.triggerType || "manual";
 
     // Get the scenario from state
@@ -536,6 +566,8 @@ export const playScenarioWatcher = sagaEnhancer(function* playScenarioWatcherFn(
     // If this scenario is already executing, treat this as a stop action
     if (executing && activeScenarioId === id) {
       yield call(clearExecutionSession);
+      // A stopped run is not worth a GIF
+      yield spawn(discardRecordedGif);
 
       // Set execution status to CANCELLED before resetting state
       yield put(automationActions.setExecutionStatus(ExecutionStatus.CANCELLED));
@@ -550,6 +582,7 @@ export const playScenarioWatcher = sagaEnhancer(function* playScenarioWatcherFn(
 
     // If any scenario is executing, stop it first
     if (executing) {
+      yield spawn(discardRecordedGif);
       // Set execution status to CANCELLED before resetting state
       yield put(automationActions.setExecutionStatus(ExecutionStatus.CANCELLED));
 
@@ -604,6 +637,15 @@ export const playScenarioWatcher = sagaEnhancer(function* playScenarioWatcherFn(
 
     if (shouldExecute && !paused && pendingSteps.length > 0) {
       if (!singleStep) {
+        // GIF recording: a continued playback keeps the recording it started with; a manual one starts a new
+        // recording only when the user chose "Record as GIF" for this run, an AI agent's (MCP) one when the agent
+        // asked for it. Scheduled and triggered runs never record.
+        if (action.payload.recordingId) {
+          // Waited for: a Stop clicked while the page was changing must be known before the next step
+          yield call(adoptGifRecording, action.payload.recordingId, GifRecordingMode.SCENARIO);
+        } else if ((triggerType === "manual" || triggerType === "mcp") && action.payload.recordGif === true) {
+          yield call(startGifRecording, GifRecordingMode.SCENARIO, { style: action.payload.gifStyle });
+        }
         // A playback continued after a page load keeps its start time
         const previous = startFromStep > 0 ? yield call(loadExecutionSession) : null;
         const previousHandoff = previous ? yield call(loadExecutionHandoff) : null;
@@ -622,6 +664,10 @@ export const playScenarioWatcher = sagaEnhancer(function* playScenarioWatcherFn(
           entries: resumed ? (previous.entries || []).filter((entry) => entry.stepIndex < startFromStep) : [],
           triggerType,
           ...(triggerId ? { triggerId } : {}),
+          ...(isGifRecordingActive(GifRecordingMode.SCENARIO) && getGifRecorderState().sessionId
+            ? { recordingId: getGifRecorderState().sessionId as string }
+            : {}),
+          ...(agentGifDir ? { agentGifDir } : {}),
           ...(startedFromStep > 0 ? { startedFromStep, ...(retry ? { retry } : {}) } : {}),
         });
       }
@@ -787,6 +833,8 @@ export const playScenarioWatcher = sagaEnhancer(function* playScenarioWatcherFn(
           };
         }
         yield call(releaseExecutionSession, id, tabId);
+        // The run is over for good: encode and download the GIF without holding up the history entry
+        yield spawn(finishScenarioGif, scenario.title, executionLog.status, agentGifDir);
       }
 
       // Update the execution status based on the execution log
@@ -905,6 +953,7 @@ export const playScenarioWatcher = sagaEnhancer(function* playScenarioWatcherFn(
     console.error("Error playing scenario:", error);
     if (!action.payload?.singleStep) {
       yield call(releaseExecutionSession, action.payload?.id, null);
+      yield spawn(discardRecordedGif);
     }
 
     // Set error status and message
@@ -913,6 +962,64 @@ export const playScenarioWatcher = sagaEnhancer(function* playScenarioWatcherFn(
 
     // Reset execution state
     yield put(automationActions.resetExecutionState());
+  }
+});
+
+/** The tab that held the session's run (a session of another tab is left to that tab) */
+function getCurrentTabIdMatches(session: { tabId: number | null }, tabId: number | null) {
+  return session.tabId === null || session.tabId === tabId;
+}
+
+/** Saves the GIF of a run that ended, also a stopped one (the part that was recorded) */
+function* finishScenarioGif(title: string, status: ExecutionStatus, agentGifDir?: string) {
+  // A run stopped with Esc or the toolbar icon (the only way while the UI is hidden) keeps what was captured.
+  // The stop button of the panel discards the recording before the run winds down (see playScenarioWatcher).
+  if (status === ExecutionStatus.CANCELLED) console.warn("Scenario GIF: the run was stopped, saving the part recorded");
+  yield call(saveRecordedGif, title, agentGifDir);
+}
+
+/**
+ * Plays steps that are not a saved scenario on this page only (no execution session, no history entry): a step
+ * that leaves the page ends the run. By default they are the steps being recorded or edited and the run is saved
+ * as a GIF; an AI agent (MCP run_steps) passes its own steps and says whether to record.
+ */
+export const playDraftWithGifWatcher = sagaEnhancer(function* playDraftWithGifFn(action: {
+  payload: { title: string; steps?: ScenarioStep[]; recordGif?: boolean; agentGifDir?: string; gifStyle?: GifCueStyle };
+}) {
+  const steps = action.payload.steps ?? (yield select((state) => state.automation.currentSteps));
+  const recordGif = action.payload.recordGif ?? true;
+  const executing = yield select((state) => state.automation.executing);
+  if (executing || !steps?.length) return;
+  const started = recordGif ? yield call(startGifRecording, GifRecordingMode.SCENARIO, { style: action.payload.gifStyle }) : false;
+  if (recordGif && !started) {
+    toast.error("The GIF recording could not start");
+    if (action.payload.agentGifDir) failAgentGif(action.payload.agentGifDir, "The GIF recording could not start");
+    return;
+  }
+  let status = ExecutionStatus.ERROR;
+  try {
+    yield put(automationActions.setExecuting(true));
+    // If a step changes the page this run ends there; the next page finishes the GIF (see draftRunMarker.ts)
+    const sessionId = recordGif ? getGifRecorderState().sessionId : null;
+    if (sessionId) {
+      yield call(saveDraftRunMarker, {
+        sessionId,
+        title: action.payload.title,
+        startedAt: Date.now(),
+        ...(action.payload.agentGifDir ? { agentGifDir: action.payload.agentGifDir } : {}),
+      });
+    }
+    const functions = yield select((state) => state.automation.functions);
+    const speed = yield select((state) => state.automation.executionSpeed);
+    const log = yield call(executeSteps, steps, undefined, functions, speed);
+    status = log?.status ?? ExecutionStatus.ERROR;
+  } finally {
+    // The page is going away: the marker stays and the next page saves what was captured
+    if (!isPageUnloading()) {
+      if (recordGif) yield call(clearDraftRunMarker);
+      yield put(automationActions.resetExecutionState());
+      if (recordGif) yield spawn(finishScenarioGif, action.payload.title, status, action.payload.agentGifDir);
+    }
   }
 });
 
@@ -931,6 +1038,13 @@ export const resumeExecutionWatcher = sagaEnhancer(function* resumeExecutionWatc
       // Drop abandoned sessions, but not the one another tab is playing
       if (Date.now() - session.updatedAt > EXECUTION_SESSION_MAX_AGE) {
         yield call(clearExecutionSession);
+        // The run did not continue in time (slow page, closed tab...): keep what was recorded and say so
+        if (session.recordingId && getCurrentTabIdMatches(session, tabId)) {
+          console.warn("Scenario GIF: the run did not continue after the page change, saving the part recorded");
+          toast.warning("The scenario did not continue after the page changed, so the GIF ends here");
+          adoptGifRecording(session.recordingId, GifRecordingMode.SCENARIO);
+          yield spawn(saveRecordedGif, "scenario", session.agentGifDir);
+        }
       }
       return;
     }
@@ -950,6 +1064,10 @@ export const resumeExecutionWatcher = sagaEnhancer(function* resumeExecutionWatc
     // The last step of the scenario led to this page: the playback is finished
     if (session.nextStepIndex >= (scenario.data?.length || 0)) {
       yield call(clearExecutionSession);
+      if (session.recordingId) {
+        adoptGifRecording(session.recordingId, GifRecordingMode.SCENARIO);
+        yield spawn(finishScenarioGif, scenario.title, ExecutionStatus.SUCCESS, session.agentGifDir);
+      }
       const startedAt = session.startedAt || session.updatedAt;
       const historyId = `ex_hist_${yield call(generateUniqueId)}`;
       yield put(
@@ -994,6 +1112,8 @@ export const resumeExecutionWatcher = sagaEnhancer(function* resumeExecutionWatc
         startFromStep: session.nextStepIndex,
         triggerType: session.triggerType,
         triggerId: session.triggerId,
+        ...(session.recordingId ? { recordingId: session.recordingId } : {}),
+        ...(session.agentGifDir ? { agentGifDir: session.agentGifDir } : {}),
       }),
     );
   } catch (error) {

@@ -8,6 +8,7 @@ import {
   type BridgeResponse,
   type ContentCall,
   type ExtensionToServerMessage,
+  type McpAgentActivity,
   type McpBridgeSettings,
   type McpBridgeStatus,
 } from "./types";
@@ -17,10 +18,31 @@ export const MCP_BRIDGE_PROTOCOL = "hover-inspector-mcp/1";
 export const MCP_BRIDGE_DEFAULT_PORT = 17345;
 export const MCP_BRIDGE_SETTINGS_KEY = "mcpBridge";
 export const MCP_BRIDGE_STATUS_KEY = "mcpBridgeStatus";
+export const MCP_AGENT_ACTIVITY_KEY = "mcpAgentActivity";
+/** The launcher shows the agent as working until this long after its last request */
+export const MCP_AGENT_ACTIVE_MS = 10_000;
 /** Below Chrome's 30 s idle limit, so an open bridge keeps the service worker running */
 export const MCP_BRIDGE_PING_MS = 20_000;
 /** Larger messages are refused instead of parsed (a full-page snapshot is a few MB) */
 export const MCP_BRIDGE_MAX_MESSAGE_BYTES = 64 * 1024 * 1024;
+
+/** The operations that work on one tab (they take a tabId): the tab shows that an agent is using it */
+export const TAB_BRIDGE_METHODS: ReadonlySet<BridgeMethod> = new Set([
+  BridgeMethod.TAKE_SCREENSHOT,
+  BridgeMethod.ANNOTATE,
+  BridgeMethod.CLEAR_ANNOTATIONS,
+  BridgeMethod.START_GIF_RECORDING,
+  BridgeMethod.STOP_GIF_RECORDING,
+  BridgeMethod.GET_PAGE_INFO,
+  BridgeMethod.AUDIT_DESIGN,
+  BridgeMethod.CAPTURE_CSS_SNAPSHOT,
+  BridgeMethod.RUN_SCENARIO,
+  BridgeMethod.RUN_STEPS,
+  BridgeMethod.GET_SCENARIO_RUN,
+  BridgeMethod.GET_CONSOLE_LOGS,
+  BridgeMethod.GET_NETWORK_REQUESTS,
+  BridgeMethod.GET_NETWORK_REQUEST,
+]);
 
 const BRIDGE_METHODS = new Set<string>(Object.values(BridgeMethod));
 const CONTENT_METHODS = new Set<string>(Object.values(ContentMethod));
@@ -101,4 +123,11 @@ export function normalizeBridgeStatus(raw: unknown): McpBridgeStatus {
     port: isValidPort(raw.port) ? raw.port : MCP_BRIDGE_DEFAULT_PORT,
     updatedAt: typeof raw.updatedAt === "number" ? raw.updatedAt : 0,
   };
+}
+
+/** The stored agent activity, or null when there is none or it has the wrong shape */
+export function normalizeAgentActivity(raw: unknown): McpAgentActivity | null {
+  if (!isRecord(raw) || typeof raw.method !== "string" || !BRIDGE_METHODS.has(raw.method)) return null;
+  if (typeof raw.at !== "number" || !Number.isFinite(raw.at)) return null;
+  return { method: raw.method as BridgeMethod, recordGif: raw.recordGif === true, at: raw.at };
 }

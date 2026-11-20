@@ -3,7 +3,7 @@ import { EmotionShadowRoot } from "./components/EmotionShadowRoot";
 import { StyleSheetManager } from "styled-components";
 import { StyleProvider } from "@ant-design/cssinjs";
 import { ConfigProvider } from "antd";
-import { ToastContainer } from "react-toastify";
+import { toast, ToastContainer } from "react-toastify";
 import toastifyStyles from "react-toastify/dist/ReactToastify.css?inline";
 
 import AppController from "./modules/AppController/AppController.tsx";
@@ -26,6 +26,11 @@ import { TriggerScenarioEvaluator } from "@entrypoints/content/modules/PopupCont
 import { ScheduleMonitor } from "@entrypoints/content/modules/PopupContainer/AutomationScenarios/components/ScheduleMonitor.tsx";
 import { HighlightOverlayProvider } from "@entrypoints/shared/components/HighlightOverlay/HighlightOverlayContext.tsx";
 import { antdTheme } from "@entrypoints/shared/styles/tokens";
+import { resumeManualRecording } from "@entrypoints/shared/gifRecording/manualRecorder";
+import { finishInterruptedDraftGif } from "@entrypoints/content/modules/PopupContainer/AutomationScenarios/utils/gifRecording/draftRunMarker.ts";
+import { resumeAgentRecording } from "@entrypoints/content/mcp/agentRecording";
+import { stopActiveGifRecording } from "@entrypoints/content/modules/PopupContainer/AutomationScenarios/utils/gifRecording/stopActiveGifRecording.ts";
+import { selectAppActive } from "@entrypoints/content/store/app/app.slice.ts";
 import { VisibleNotesProvider } from "@entrypoints/content/modules/PopupContainer/PageNotes/VisibleNotesProvider/VisibleNotesProvider.tsx";
 
 // import appStyles from "./app.css?inline";
@@ -45,7 +50,23 @@ export const App = ({ shadowRoot }) => {
     dispatch(loadTriggersWatcher.getPayload());
     // Continue a scenario that was playing when this page was loaded (navigation, new tab)
     dispatch(resumeExecutionWatcher.getPayload());
+    // Keep recording the user's clicks as a GIF when the page changed under a running manual recording
+    void resumeManualRecording();
+    // A draft GIF run that left its page is ended here
+    void finishInterruptedDraftGif();
+    // An AI agent's GIF recording of this tab goes on on the new page
+    void resumeAgentRecording();
   }, [dispatch]);
+
+  // Turning the extension off stops a GIF recording and saves what was captured: the extension's own Stop buttons
+  // are hidden while it records. A toolbar click during a recording only stops it (see stopGifFromToolbar).
+  const appActive = useSelector(selectAppActive);
+  useEffect(() => {
+    if (appActive) return;
+    // The toasts on screen go with the UI; only what happens from now on (the saved GIF) is shown
+    toast.dismiss();
+    void stopActiveGifRecording();
+  }, [appActive]);
 
   // Inject react-toastify CSS into shadow DOM
   useEffect(() => {
@@ -84,25 +105,26 @@ export const App = ({ shadowRoot }) => {
                     {activeIcons.includes(INSPECTOR.id) && <ElementInspector />}
                     {activeIcons.includes(RULER.id) && <ViewportRuler />}
                     <LauncherManager />
-                    <ToastContainer
-                      position="top-center"
-                      autoClose={5000}
-                      hideProgressBar={false}
-                      newestOnTop={false}
-                      closeOnClick={true}
-                      rtl={false}
-                      pauseOnFocusLoss={true}
-                      draggable={true}
-                      pauseOnHover={true}
-                      theme="light"
-                      style={{
-                        zIndex: 9999999,
-                      }}
-                    />
                   </VisibleNotesProvider>
                 </FloatingModalProvider>
               </HighlightOverlayProvider>
             </AppController>
+            {/* Outside AppController: a GIF saved because the extension was turned off must still be announced */}
+            <ToastContainer
+              position="top-center"
+              autoClose={5000}
+              hideProgressBar={false}
+              newestOnTop={false}
+              closeOnClick={true}
+              rtl={false}
+              pauseOnFocusLoss={true}
+              draggable={true}
+              pauseOnHover={true}
+              theme="light"
+              style={{
+                zIndex: 9999999,
+              }}
+            />
           </EmotionShadowRoot>
         </ConfigProvider>
       </StyleProvider>

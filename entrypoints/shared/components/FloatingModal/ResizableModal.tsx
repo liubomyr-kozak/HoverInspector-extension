@@ -21,6 +21,10 @@ interface ResizableModalProps {
   viewSourceType?: string;
   minWidth?: number;
   minHeight?: number;
+  /** Stacking order of this window; defaults to ZINDEX_MODAL */
+  zIndex?: number;
+  /** Called when the user presses inside the window, so a stack of windows can raise this one */
+  onActivate?: () => void;
 }
 
 // Keep at least this much of the header on screen so the panel can always be dragged back
@@ -40,6 +44,8 @@ export function ResizableModal({
   viewSourceType,
   minWidth = 40,
   minHeight = 24,
+  zIndex = ZINDEX_MODAL,
+  onActivate,
 }: ResizableModalProps) {
   const [isDragging, setIsDragging] = useState(false);
   // position "absolute": placed in document coordinates and scrolls with the page
@@ -187,7 +193,7 @@ export function ResizableModal({
           width: startSize.width,
           height: startSize.height,
         }}
-        style={{ position: position, zIndex: ZINDEX_MODAL }}
+        style={{ position: position, zIndex }}
         minWidth={minWidth}
         minHeight={minHeight}
         maxHeight={window.innerHeight}
@@ -247,7 +253,7 @@ export function ResizableModal({
         } ${isResizing ? "resizing" : ""} rnd-container`}
       >
         {/* Clip here, not on the Rnd box: the resize handles reach a few px outside the panel's edge */}
-        <div className={"flex flex-col h-full overflow-hidden rounded-lg"}>
+        <div className={"flex flex-col h-full overflow-hidden rounded-lg"} onMouseDownCapture={onActivate}>
           {/*<div className={"flex flex-col h-full" + (!title ? " modal-drag-handle" : "")}>*/}
           {/* Header - Drag Handle */}
           {title && (
@@ -260,7 +266,7 @@ export function ResizableModal({
                 onClick={handleCloseClick}
                 title="Close"
                 aria-label="Close"
-                className="modal-drag-handle-close-button shrink-0 flex items-center justify-center h-8 w-8 p-0 hover:bg-accent z-10 relative"
+                className="modal-drag-handle-close-button shrink-0 flex items-center justify-center h-8 w-8 p-0 rounded-md text-gray-800 transition-colors hover:bg-gray-100 z-10 relative"
                 style={{ pointerEvents: "auto", cursor: "pointer" }}
               >
                 <IoCloseSharp size={"20px"} />

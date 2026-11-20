@@ -1,5 +1,7 @@
 import { USER_STATUS_NEW } from "@entrypoints/content/store/app.constant";
 import { NotesState } from "@entrypoints/shared/types/notes";
+import type { PopupRects } from "@entrypoints/shared/types/popupWindow";
+import { sanitizePopupRects } from "@entrypoints/shared/utils/popupWindowLayout";
 
 export const appSettingsInitial = {
   name: "settings",
@@ -11,6 +13,9 @@ export const appSettingsInitial = {
     width: 440,
     height: 560,
   },
+  // Each tool window remembers its own place; the single position above is the fallback for tools
+  // without an entry yet (saved before windows were separate)
+  featurePopupPositions: {} as PopupRects,
   preventDefault: false,
   isSingleSelect: false,
   showAllBorders: false,
@@ -53,6 +58,7 @@ export const migrateAppSettings = (stored: any) => {
     ...appSettingsInitial,
     ...stored,
     featurePopupPosition: { ...appSettingsInitial.featurePopupPosition, ...stored.featurePopupPosition },
+    featurePopupPositions: sanitizePopupRects(stored.featurePopupPositions),
     launcher: {
       ...appSettingsInitial.launcher,
       ...stored.launcher,

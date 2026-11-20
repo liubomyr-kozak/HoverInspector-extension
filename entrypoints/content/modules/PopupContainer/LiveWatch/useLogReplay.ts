@@ -2,7 +2,24 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useStore } from "react-redux";
 import { ScenarioStep, StepType } from "@entrypoints/content/modules/PopupContainer/AutomationScenarios/types";
 import { getCurrentTabId, isPageUnloading } from "@entrypoints/content/modules/PopupContainer/AutomationScenarios/utils/executionSession";
-import { clearReplay, loadReplay, ReplaySession, resumeIndex, saveReplay } from "./replaySession";
+import {
+  clearReplay,
+  isOutcomeActive,
+  isReplayLanding,
+  loadOutcomes,
+  loadReplay,
+  newReplaySession,
+  ReplayGroup,
+  ReplaySession,
+  resumeIndex,
+  saveOutcomes,
+  saveReplay,
+  StoredOutcome,
+  withOutcome,
+  withoutOutcome,
+} from "./replaySession";
+import { GroupOutcomeKind } from "./types";
+import { playedStepIndex } from "./utils/pathHelper";
 import { playStep } from "./utils/playStep";
 
 /** Where the replay of log rows is */
@@ -20,6 +37,8 @@ export interface LogReplayState {
   index: number;
   phase: ReplayPhase;
   error?: string;
+  /** The action group being played, when it is one */
+  group?: ReplayGroup;
 }
 
 /** Pause between steps, so the page can react and the user can follow */
@@ -38,6 +57,9 @@ const newReplayId = () => `r${Date.now().toString(36)}${Math.random().toString(3
 export function useLogReplay() {
   const store = useStore();
   const [state, setState] = useState<LogReplayState | null>(null);
+  // How the last replay of each group ended; it outlives page loads and stays until the group runs again (see replaySession.ts)
+  const [outcomes, setOutcomes] = useState<StoredOutcome[]>([]);
+  const outcomesRef = useRef<StoredOutcome[]>([]);
   const sessionRef = useRef<ReplaySession | null>(null);
   const cancelRef = useRef<(() => void) | null>(null);
   // Bumped by stop/start: a loop that sees another generation ends quietly
@@ -49,20 +71,50 @@ export function useLogReplay() {
     return saveReplay(sessionRef.current);
   }, []);
 
+  const updateOutcomes = useCallback((next: StoredOutcome[]) => {
+    outcomesRef.current = next;
+    setOutcomes(next);
+    return saveOutcomes(next);
+  }, []);
+
+  const finish = useCallback(
+    (group: ReplayGroup | undefined, kind: GroupOutcomeKind, index = 0, reason?: string) => {
+      if (!group) return;
+      const stored: StoredOutcome = {
+        groupId: group.id,
+        outcome: kind,
+        ...(kind === GroupOutcomeKind.STOPPED ? { step: playedStepIndex(index, group.insertAt), reason } : {}),
+        finishedAt: Date.now(),
+      };
+      return updateOutcomes(withOutcome(outcomesRef.current, stored));
+    },
+    [updateOutcomes],
+  );
+
+  /** The user runs this group again: its last outcome is old news */
+  const forgetOutcome = useCallback(
+    (groupId: string | undefined) => {
+      if (!groupId || !outcomesRef.current.some((item) => item.groupId === groupId)) return;
+      updateOutcomes(withoutOutcome(outcomesRef.current, groupId));
+    },
+    [updateOutcomes],
+  );
+
   const runFrom = useCallback(
     async (from: number, generation: number) => {
       const session = sessionRef.current;
       if (!session) return;
-      const { steps, rowIds } = session;
+      const { steps, rowIds, group } = session;
+      forgetOutcome(group?.id);
       for (let index = from; index < steps.length; index++) {
         if (generation !== generationRef.current) return;
         const step = steps[index];
         if (step.type === StepType.INPUT && step.value === undefined) {
-          setState({ steps, rowIds, index, phase: ReplayPhase.WAITING_VALUE });
+          setState({ steps, rowIds, index, phase: ReplayPhase.WAITING_VALUE, group });
           await persist({ index, started: false });
           return;
         }
-        setState({ steps, rowIds, index, phase: ReplayPhase.PLAYING });
+        setState({ steps, rowIds, index, phase: ReplayPhase.PLAYING, group });
         // Saved before the step runs: if it leaves the page, the next page knows it was done
         await persist({ index, started: true });
         try {
@@ -71,7 +123,9 @@ export function useLogReplay() {
           await done;
         } catch (error) {
           if (isPageUnloading() || generation !== generationRef.current) return;
-          setState({ steps, rowIds, index, phase: ReplayPhase.FAILED, error: error instanceof Error ? error.message : String(error) });
+          const message = error instanceof Error ? error.message : String(error);
+          setState({ steps, rowIds, index, phase: ReplayPhase.FAILED, error: message, group });
+          finish(group, GroupOutcomeKind.STOPPED, index, message || "The element was not found.");
           await persist({ index, started: false });
           return;
         } finally {
@@ -86,9 +140,10 @@ export function useLogReplay() {
       if (generation !== generationRef.current) return;
       sessionRef.current = null;
       await clearReplay();
-      setState({ steps, rowIds, index: steps.length, phase: ReplayPhase.DONE });
+      finish(group, GroupOutcomeKind.DONE);
+      setState({ steps, rowIds, index: steps.length, phase: ReplayPhase.DONE, group });
     },
-    [store, persist],
+    [store, persist, finish, forgetOutcome],
   );
 
   const stop = useCallback(() => {
@@ -101,14 +156,16 @@ export function useLogReplay() {
   }, []);
 
   const play = useCallback(
-    async (steps: ScenarioStep[], rowIds: string[]) => {
+    /** Plays the steps from `startIndex` (0: the first one) */
+    async (steps: ScenarioStep[], rowIds: string[], startIndex = 0, group?: ReplayGroup) => {
       if (!steps.length) return;
       const generation = ++generationRef.current;
       cancelRef.current?.();
       const tabId = await getCurrentTabId();
-      sessionRef.current = { id: newReplayId(), steps, rowIds, index: 0, tabId, updatedAt: Date.now(), started: false };
-      await saveReplay(sessionRef.current);
-      runFrom(0, generation);
+      const session = newReplaySession(newReplayId(), steps, rowIds, tabId, startIndex, Date.now(), group);
+      sessionRef.current = session;
+      await saveReplay(session);
+      runFrom(session.index, generation);
     },
     [runFrom],
   );
@@ -139,17 +196,27 @@ export function useLogReplay() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [session, tabId] = await Promise.all([loadReplay(), getCurrentTabId()]);
+      const [session, tabId, kept] = await Promise.all([loadReplay(), getCurrentTabId(), loadOutcomes()]);
+      if (cancelled) return;
+      // The end of a replay on an earlier page: its group still shows how it ended
+      if (kept.length) {
+        // Another page of the replay may have ended a group since this page loaded: merge, never overwrite
+        outcomesRef.current = kept.reduce((list, item) => withOutcome(list, item), outcomesRef.current);
+        setOutcomes(outcomesRef.current);
+      }
       const index = resumeIndex(session, tabId);
-      if (cancelled || !session) return;
+      if (!session) return;
       if (index === null) {
-        // The last step opened this page, or the replay was abandoned: nothing is left to do
-        if (session.tabId === null || tabId === null || session.tabId === tabId) clearReplay();
+        // The last step opened this page (the group is done) or the replay was abandoned: nothing is left to do
+        if (session.tabId === null || tabId === null || session.tabId === tabId) {
+          clearReplay();
+          if (session.group && isReplayLanding(session, tabId)) finish(session.group, GroupOutcomeKind.DONE);
+        }
         return;
       }
       sessionRef.current = session;
       const generation = ++generationRef.current;
-      setState({ steps: session.steps, rowIds: session.rowIds, index, phase: ReplayPhase.PLAYING });
+      setState({ steps: session.steps, rowIds: session.rowIds, index, phase: ReplayPhase.PLAYING, group: session.group });
       await persist({ index, started: false });
       await wait(RESUME_DELAY_MS);
       if (!cancelled) runFrom(index, generation);
@@ -157,10 +224,20 @@ export function useLogReplay() {
     return () => {
       cancelled = true;
     };
-  }, [persist, runFrom]);
+  }, [persist, runFrom, finish]);
+
+  // An outcome nobody ran again is dropped when it expires
+  useEffect(() => {
+    if (!outcomes.length) return;
+    const timer = window.setInterval(() => {
+      const live = outcomesRef.current.filter((item) => isOutcomeActive(item));
+      if (live.length !== outcomesRef.current.length) updateOutcomes(live);
+    }, 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [outcomes.length, updateOutcomes]);
 
   // Never leave a step running after the panel closes
   useEffect(() => () => cancelRef.current?.(), []);
 
-  return { replay: state, play, stop, provideValue, retry, skip, dismiss };
+  return { replay: state, outcomes, play, stop, provideValue, retry, skip, dismiss };
 }

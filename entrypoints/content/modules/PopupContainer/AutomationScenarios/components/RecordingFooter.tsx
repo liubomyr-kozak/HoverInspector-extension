@@ -1,7 +1,7 @@
 import React from "react";
 import { Button } from "antd";
 import styled, { css, keyframes } from "styled-components";
-import { IconPlayerPause, IconPlayerPlay, IconDeviceFloppy } from "@tabler/icons-react";
+import { IconPlayerPause, IconPlayerPlay, IconPlayerStop, IconDeviceFloppy, IconVideo } from "@tabler/icons-react";
 import { tokens } from "@entrypoints/shared/styles/tokens";
 import { AutomationFooterContainer } from "../styles.ts";
 
@@ -11,6 +11,11 @@ interface RecordingFooterProps {
   onPauseToggle: () => void;
   onSave: () => void;
   onCancel: () => void;
+  /** Plays the steps on this page, saved or not, and saves a GIF of the run; the button is hidden without it */
+  onPlayWithGif?: () => void;
+  /** A draft is playing: the button stops it */
+  isPlaying?: boolean;
+  hasSteps?: boolean;
 }
 
 type Mode = "recording" | "paused" | "editing";
@@ -62,6 +67,8 @@ const Status = styled.span<{ $mode: Mode }>`
 
 const Buttons = styled.div`
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 8px;
   margin-left: auto;
 `;
@@ -71,7 +78,16 @@ const LABELS: Record<Mode, string> = { recording: "Recording", paused: "Paused",
 /**
  * Footer of the scenario form: whether the page is being recorded, and pause / cancel / save
  */
-const RecordingFooter: React.FC<RecordingFooterProps> = ({ isRecording = true, isPaused, onPauseToggle, onSave, onCancel }) => {
+const RecordingFooter: React.FC<RecordingFooterProps> = ({
+  isRecording = true,
+  isPaused,
+  onPauseToggle,
+  onSave,
+  onCancel,
+  onPlayWithGif,
+  isPlaying = false,
+  hasSteps = false,
+}) => {
   const mode: Mode = !isRecording ? "editing" : isPaused ? "paused" : "recording";
 
   return (
@@ -81,6 +97,16 @@ const RecordingFooter: React.FC<RecordingFooterProps> = ({ isRecording = true, i
       </Status>
       <Buttons>
         <Button onClick={onCancel}>Cancel</Button>
+        {onPlayWithGif && (!isRecording || isPaused) && (
+          <Button
+            onClick={onPlayWithGif}
+            disabled={!hasSteps && !isPlaying}
+            danger={isPlaying}
+            icon={isPlaying ? <IconPlayerStop size={16} /> : <IconVideo size={16} />}
+          >
+            {isPlaying ? "Stop" : "Play with GIF"}
+          </Button>
+        )}
         {isRecording && (
           <Button
             onClick={onPauseToggle}

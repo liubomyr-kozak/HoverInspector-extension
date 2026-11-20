@@ -14,7 +14,7 @@ The script `check-panel.mjs` in this folder does the work. It:
 3. starts headless Chromium with the extension and turns it on;
 4. opens your tool from the launcher menu ("More tools and settings" → the tool title);
 5. sets the panel width and saves a screenshot in `shots/`;
-6. prints the header text and every page error.
+6. prints the header text of every open window and every page error.
 
 ## Steps
 
@@ -92,12 +92,13 @@ console.log({ keyboardMode }); // true after Tab, false after a mouse click
 Read something inside the shadow root:
 
 ```js
-const text = await page.evaluate(() => document.querySelector("hover-inspector").shadowRoot.querySelector("#popup-header-container")?.textContent);
+// Each open tool has its own window and header container: "popup-header-container-<tool id>"
+const text = await page.evaluate(() => document.querySelector("hover-inspector").shadowRoot.querySelector("#popup-header-container-picker")?.textContent);
 ```
 
 Rules:
 
 - **Never** press Escape when no menu or dialog is open: Esc switches the extension off.
 - **Never** commit the scratch folder, screenshots or a modified script.
-- Tools with `multipleView: true` (Element Inspector, Color Picker) share the panel with each other, so
-  the header can show two tools.
+- Tools with `multipleView: true` (Element Inspector, Color Picker) can be open together, each in its own
+  window. A new window without a saved place opens offset from the first; drag its header to see both.

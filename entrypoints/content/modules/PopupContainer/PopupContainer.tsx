@@ -1,12 +1,19 @@
-import React, { JSX, useEffect, useMemo } from "react";
+import React, { JSX, useEffect, useMemo, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import {
   onChangeFeaturePopupPosition,
   onChangeLauncherIconOrder,
-  onClearAllActiveIcons,
+  onCloseFeaturePopup,
 } from "@entrypoints/content/store/app/saga-action/app.saga.action";
+import type { RootState } from "@entrypoints/content/store/createStore";
 import { FloatingModal } from "@entrypoints/shared/components/FloatingModal/FloatingModal";
 import { ElementInspectorPopup } from "@entrypoints/content/modules/PopupContainer/ElementInspectorPopup";
+import {
+  getPopupWindowContainers,
+  PopupWindowProvider,
+} from "@entrypoints/content/modules/PopupContainer/PopupWindowContext";
+import { resolvePopupRect } from "@entrypoints/shared/utils/popupWindowLayout";
+import { ZINDEX_MODAL, ZINDEX_MODAL_FRONT } from "@entrypoints/shared/constant/zIndex";
 import {
   ANALYZE_PAGE,
   AUTOMATION,
@@ -48,24 +55,60 @@ const COMPONENT_MAP: Record<string, JSX.Element> = {
   [CSS_SNAPSHOT.id]: <CSSSnapshotInspector />,
 };
 
+interface ToolWindowProps {
+  toolId: string;
+  /** Position among the open windows, used to offset a window that has no saved place yet */
+  stackIndex: number;
+  isFront: boolean;
+  onActivate: (toolId: string) => void;
+}
+
+/** One tool in its own floating window, with its own header, footer, position and size. */
+function ToolWindow({ toolId, stackIndex, isFront, onActivate }: ToolWindowProps) {
+  const dispatch = useDispatch();
+  const featurePopupPosition = useSelector((state: RootState) => state.app.featurePopupPosition);
+  const featurePopupPositions = useSelector((state: RootState) => state.app.featurePopupPositions);
+  const containers = useMemo(() => getPopupWindowContainers(toolId), [toolId]);
+  const rect = resolvePopupRect(featurePopupPositions, featurePopupPosition, toolId, stackIndex);
+
+  return (
+    <PopupWindowProvider value={containers}>
+      <FloatingModal
+        open
+        title={
+          <HeaderContainer>
+            <HeaderButtonsContainer id={containers.headerContainerId} />
+          </HeaderContainer>
+        }
+        minWidth={MIN_PANEL_WIDTH}
+        minHeight={MIN_PANEL_HEIGHT}
+        initialHeight={rect.height}
+        initialWidth={rect.width}
+        initialX={rect.x}
+        initialY={rect.y}
+        zIndex={isFront ? ZINDEX_MODAL_FRONT : ZINDEX_MODAL}
+        onActivate={() => onActivate(toolId)}
+        onModalStateChange={(position) => dispatch(onChangeFeaturePopupPosition.getPayload({ id: toolId, position }))}
+        onCancel={() => dispatch(onCloseFeaturePopup.getPayload(toolId))}
+        footer={
+          <FooterContainer>
+            <ButtonsContainer id={containers.footerContainerId} />
+          </FooterContainer>
+        }
+      >
+        <ModalOverlayModal>
+          <FeatureContainer>{COMPONENT_MAP[toolId]}</FeatureContainer>
+        </ModalOverlayModal>
+      </FloatingModal>
+    </PopupWindowProvider>
+  );
+}
+
 export function PopupContainer() {
   const dispatch = useDispatch();
 
-  const { activeIcons = [], iconOrder: iconOrderStorage } = useSelector((state: any) => state?.app.launcher);
-  const featurePopupPosition = useSelector((state: any) => state?.app.featurePopupPosition);
-
-  const handleUpdatePopupSetting = (data) => {
-    dispatch(onChangeFeaturePopupPosition.getPayload(data));
-  };
-
-  // Create header content - now all features use portals to inject their headers
-  const renderHeaderContent = () => {
-    return (
-      <HeaderContainer>
-        <HeaderButtonsContainer id="popup-header-container" />
-      </HeaderContainer>
-    );
-  };
+  const { activeIcons = [], iconOrder: iconOrderStorage } = useSelector((state: RootState) => state.app.launcher);
+  const [lastTouchedId, setLastTouchedId] = useState<string | null>(null);
 
   // Tools added in a newer version go to the end of the user's saved order
   const iconOrder = useMemo(() => {
@@ -80,34 +123,23 @@ export function PopupContainer() {
     }
   }, [iconOrder, iconOrderStorage]);
 
-  const FeatureView = useMemo(() => {
-    // Tools that were removed may still be in a saved order or active list
-    return iconOrder.filter((id) => activeIcons.includes(id) && COMPONENT_MAP[id]).map((id) => COMPONENT_MAP[id]);
-  }, [iconOrder, activeIcons]);
+  // Open order (not toolbar order), so a window that stays open keeps its place when another one opens.
+  // Tools that were removed may still be in a saved active list
+  const windowIds = useMemo<string[]>(() => activeIcons.filter((id: string) => COMPONENT_MAP[id]), [activeIcons]);
+  const frontId = lastTouchedId && windowIds.includes(lastTouchedId) ? lastTouchedId : windowIds[windowIds.length - 1];
 
   return (
     <>
-      <FloatingModal
-        open={activeIcons.length}
-        title={renderHeaderContent()}
-        minWidth={MIN_PANEL_WIDTH}
-        minHeight={MIN_PANEL_HEIGHT}
-        initialHeight={featurePopupPosition.height}
-        initialWidth={featurePopupPosition.width}
-        initialX={featurePopupPosition.x}
-        initialY={featurePopupPosition.y}
-        onModalStateChange={handleUpdatePopupSetting}
-        onCancel={() => dispatch(onClearAllActiveIcons.getPayload())}
-        footer={
-          <FooterContainer>
-            <ButtonsContainer id="hover-inspector-popup-footer-container" />
-          </FooterContainer>
-        }
-      >
-        <ModalOverlayModal>
-          <FeatureContainer key={`PopupContainer-feature--${iconOrder.join(".")}`}>{FeatureView}</FeatureContainer>
-        </ModalOverlayModal>
-      </FloatingModal>
+      {windowIds.map((id, index) => (
+        <ToolWindow
+          key={id}
+          toolId={id}
+          stackIndex={index}
+          // A lone window keeps the base z-index so it stays level with the other floating panels
+          isFront={windowIds.length > 1 && id === frontId}
+          onActivate={setLastTouchedId}
+        />
+      ))}
     </>
   );
 }

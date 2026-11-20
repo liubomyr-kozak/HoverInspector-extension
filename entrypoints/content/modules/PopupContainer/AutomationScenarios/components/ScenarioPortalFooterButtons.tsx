@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { usePopupWindowContainers } from "@entrypoints/content/modules/PopupContainer/PopupWindowContext";
 
 // Enum for portal IDs
 export enum PortalId {
@@ -14,15 +15,18 @@ export const ScenarioPortalFooterButtons: React.FC<{
   children?: React.ReactNode;
   portalId: string;
   containerId?: string;
-}> = ({ children, portalId, containerId = "hover-inspector-popup-footer-container" }) => {
+}> = ({ children, portalId, containerId }) => {
   const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(null);
+  // Without an explicit container the footer of the window this tool is shown in
+  const { footerContainerId } = usePopupWindowContainers();
+  const targetContainerId = containerId ?? footerContainerId;
 
   useEffect(() => {
     // Find the shadow root
     const shadowRoot = document.querySelector("hover-inspector")?.shadowRoot as ShadowRoot | null;
 
     if (shadowRoot) {
-      const container = shadowRoot.querySelector(`#${containerId}`) as HTMLElement | null;
+      const container = shadowRoot.querySelector(`#${targetContainerId}`) as HTMLElement | null;
 
       if (container) {
         // Check if a portal with this ID already exists
@@ -54,7 +58,7 @@ export const ScenarioPortalFooterButtons: React.FC<{
 
     // If no container is found, just return an empty cleanup function
     return () => {};
-  }, [portalId]);
+  }, [portalId, targetContainerId]);
 
   // Render nothing until the container is ready
   if (!portalContainer) return null;

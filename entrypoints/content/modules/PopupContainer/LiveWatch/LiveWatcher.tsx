@@ -15,6 +15,7 @@ import { generateXPaths } from "@entrypoints/content/modules/PopupContainer/Auto
 import HighlightOverlayManager from "@entrypoints/shared/components/HighlightOverlay/HighlightOverlayManager";
 import { Scenario, ScenarioMap } from "@entrypoints/content/modules/PopupContainer/AutomationScenarios/types";
 import { LiveWatchContext, LiveWatchController } from "./LiveWatchContext";
+import { FieldHelper } from "./components/FieldHelper";
 import { SuggestionCard } from "./components/SuggestionCard";
 import { WatchLogPanel } from "./components/WatchLogPanel";
 import { setWatchCaptureSuppressor, startWatchCapture, stopWatchCapture } from "./capture";
@@ -23,7 +24,8 @@ import { DetectedPattern, LiveWatchSettings, Suggestion, SuggestionKind, WatchEv
 import { RunPhase, usePatternRun } from "./usePatternRun";
 import { setWatchLogLimit, useWatchLog } from "./useWatchLog";
 import { elementLabel, isExtensionTarget } from "./utils/dom";
-import { patternActions } from "./utils/smartLog";
+import { buildGroups } from "./utils/pathHelper";
+import { journeyActions, patternActions } from "./utils/smartLog";
 import {
   eventSignature,
   eventsToSteps,
@@ -311,6 +313,19 @@ export const LiveWatcher: React.FC = () => {
     };
   }, [suggestion, run, runRef, status, dispatch, start, stop, doStep, skip, playScenario]);
 
+  // Repeated chains the user has not hidden
+  const visiblePatterns = useMemo(
+    () => (active ? patterns.filter((pattern) => !settings.dismissedPatterns.includes(pattern.id)) : []),
+    [active, patterns, settings.dismissedPatterns],
+  );
+  // The site's journey with its page changes: groups are the rounds of it (a page change is in the log, so it updates)
+  const journey = useMemo(() => journeyActions(log.events, window.location.origin), [log.events]);
+  // One list: the walked rounds and the repeated chains, without the ones the user hid
+  const groups = useMemo(
+    () => (active ? buildGroups(journey, Date.now(), { patterns: visiblePatterns, hidden: settings.dismissedPatterns, removed: settings.removedSteps }) : []),
+    [active, journey, visiblePatterns, settings.dismissedPatterns, settings.removedSteps],
+  );
+
   if (!enabled) return null;
   return (
     <LiveWatchContext.Provider value={controller}>
@@ -319,10 +334,13 @@ export const LiveWatcher: React.FC = () => {
         settings={settings}
         log={log}
         watching={active && !executing}
-        patterns={active ? patterns.filter((pattern) => !settings.dismissedPatterns.includes(pattern.id)) : []}
+        groups={groups}
+        recentActions={journey}
       >
         {active && <SuggestionCard docked />}
       </WatchLogPanel>
+      {/* Not while the extension drives the page: its own typing must not be offered back */}
+      {active && !executing && <FieldHelper mutedFields={settings.mutedFields} />}
     </LiveWatchContext.Provider>
   );
 };

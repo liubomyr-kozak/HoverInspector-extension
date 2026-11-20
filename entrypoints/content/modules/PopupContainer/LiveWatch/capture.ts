@@ -11,7 +11,7 @@ import {
 import { generateXPaths } from "@entrypoints/content/modules/PopupContainer/AutomationScenarios/utils/xpathUtils";
 import { isReplayingIn, isReplayLanding, LIVE_WATCH_REPLAY_KEY, ReplaySession, sanitizeReplay } from "./replaySession";
 import { NavigationKind, WatchEvent, WatchEventKind } from "./types";
-import { elementLabel, isActionableElement, isExtensionTarget, isSensitiveField } from "./utils/dom";
+import { elementLabel, isActionableElement, isExtensionTarget, isFieldHelperKey, isSensitiveField } from "./utils/dom";
 import { ChunkWriter, chunkIdOf } from "./watchLogStorage";
 
 /**
@@ -35,10 +35,17 @@ interface CaptureOptions {
   pageStart?: boolean;
   /** Events are kept in memory until this resolves with capture: true (the background said this tab is watched) */
   confirmed?: Promise<{ capture: boolean; tabId: number | null }>;
+  /**
+   * The page is leaving and the background has not answered yet: hands over the queued events (and the
+   * text typed in their fields) so they are not lost with the page
+   */
+  releaseUnconfirmed?: (events: WatchEvent[], values: Record<string, string>) => void;
 }
 
 interface CaptureInstance {
   stop: () => void;
+  /** The panel runs in this tab, so it is watched: writes the queued events without waiting for the background */
+  confirm: () => void;
 }
 
 const INSTANCE = Symbol.for("hoverInspector.liveWatchCapture");
@@ -57,6 +64,8 @@ const MINOR_KEYS = ["Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "P
 const POINTER_CLICK_MS = 1000;
 /** Same-document URL changes are checked this often when the Navigation API is missing */
 const URL_POLL_MS = 500;
+/** How long after a same-document navigation the page title is awaited */
+const TITLE_WAIT_MS = 3000;
 
 let counter = 0;
 const newEventId = () => `${Date.now().toString(36)}${(counter++ % 1296).toString(36).padStart(2, "0")}${Math.random().toString(36).slice(2, 5)}`;
@@ -79,14 +88,22 @@ export function stopWatchCapture() {
 }
 
 /** Starts the capture in this page, unless it runs already */
-export function startWatchCapture({ pageStart = false, confirmed }: CaptureOptions = {}): void {
+export function startWatchCapture({ pageStart = false, confirmed, releaseUnconfirmed }: CaptureOptions = {}): void {
   const global = shared();
-  if (global[INSTANCE] || typeof window === "undefined" || window.top !== window) return;
+  if (typeof window === "undefined" || window.top !== window) return;
+  if (global[INSTANCE]) {
+    // The panel only runs in a watched tab; the page-start capture may have asked the background before
+    // the tab was switched on, so its answer can still be a "no" that must not drop this page
+    if (!confirmed) global[INSTANCE].confirm();
+    return;
+  }
 
   const writer = new ChunkWriter();
   // Until the background confirms that this tab is watched, events wait here
   let pending: { event: WatchEvent; value?: string }[] | null = confirmed ? [] : null;
   let stopped = false;
+  // The panel vouched for this tab: a later answer from the background must not stop the capture
+  let confirmedByPanel = false;
   // The log's own replay in this tab (checked each time: an abandoned replay goes stale by itself)
   let replay: ReplaySession | null = null;
   let tabId: number | null = null;
@@ -148,6 +165,28 @@ export function startWatchCapture({ pageStart = false, confirmed }: CaptureOptio
     const event: WatchEvent = { ...baseEvent(WatchEventKind.NAVIGATE), xpath: "", label: pageLabel(), navigation };
     write(event);
     return event;
+  };
+
+  // A single-page app changes the URL first and the title 0.1-2 s later: the row would keep the previous page's
+  // name. Watch the title for a few seconds and rename the row once, like nameThePage does for page loads.
+  let cancelRelabel: (() => void) | null = null;
+  const relabelWhenTitleChanges = (eventId: string) => {
+    cancelRelabel?.();
+    const titleAtNavigation = document.title;
+    const observer = new MutationObserver(() => {
+      if (document.title === titleAtNavigation) return;
+      update(eventId, { label: pageLabel() });
+      cancel();
+    });
+    const timer = window.setTimeout(() => cancel(), TITLE_WAIT_MS);
+    const cancel = () => {
+      observer.disconnect();
+      window.clearTimeout(timer);
+      if (cancelRelabel === cancel) cancelRelabel = null;
+    };
+    cancelRelabel = cancel;
+    // The title element can be replaced or edited in place: watch the whole head
+    observer.observe(document.head || document.documentElement, { childList: true, subtree: true, characterData: true });
   };
 
   // ---- pointer and keyboard clicks
@@ -217,6 +256,7 @@ export function startWatchCapture({ pageStart = false, confirmed }: CaptureOptio
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (!e.isTrusted || e.repeat || suppressed() || isExtensionTarget(e.target) || !(e.target instanceof Element)) return;
+    if (isFieldHelperKey(e)) return;
     const target = e.target;
     const key = formatKeyCombo(e);
     if (e.key === "Enter" && isTextEntryElement(target)) lastEnter = { field: target, time: Date.now() };
@@ -235,7 +275,8 @@ export function startWatchCapture({ pageStart = false, confirmed }: CaptureOptio
       lastUrl = window.location.href;
       return;
     }
-    recordNavigation(NavigationKind.SAME_DOCUMENT);
+    const event = recordNavigation(NavigationKind.SAME_DOCUMENT);
+    relabelWhenTitleChanges(event.id);
   };
 
   const onPageShow = (e: PageTransitionEvent) => {
@@ -245,6 +286,20 @@ export function startWatchCapture({ pageStart = false, confirmed }: CaptureOptio
 
   const onHide = () => {
     if (document.visibilityState === "hidden") writer.flush();
+  };
+
+  const onPageHide = () => {
+    writer.flush();
+    if (stopped || !pending?.length) return;
+    const events = pending.map((item) => item.event);
+    const values: Record<string, string> = {};
+    pending.forEach(({ event, value }) => {
+      if (value !== undefined) values[event.id] = value;
+    });
+    // Stay unconfirmed with nothing queued: a late answer (page restored from the cache) must not write
+    // these events a second time
+    pending = [];
+    releaseUnconfirmed?.(events, values);
   };
 
   const onStorageChanged = (changes: Record<string, { newValue?: unknown }>, area: string) => {
@@ -265,7 +320,7 @@ export function startWatchCapture({ pageStart = false, confirmed }: CaptureOptio
   window.addEventListener("popstate", checkUrl);
   window.addEventListener("hashchange", checkUrl);
   window.addEventListener("pageshow", onPageShow);
-  window.addEventListener("pagehide", writer.flush.bind(writer));
+  window.addEventListener("pagehide", onPageHide);
   document.addEventListener("visibilitychange", onHide);
   // The Navigation API reports pushState / replaceState to every world; the poll covers browsers without it
   const navigation = (window as Window & { navigation?: EventTarget }).navigation;
@@ -308,9 +363,11 @@ export function startWatchCapture({ pageStart = false, confirmed }: CaptureOptio
     window.removeEventListener("popstate", checkUrl);
     window.removeEventListener("hashchange", checkUrl);
     window.removeEventListener("pageshow", onPageShow);
+    window.removeEventListener("pagehide", onPageHide);
     document.removeEventListener("visibilitychange", onHide);
     navigation?.removeEventListener("currententrychange", checkUrl);
     window.clearInterval(poll);
+    cancelRelabel?.();
     try {
       browser.storage.onChanged.removeListener(onStorageChanged);
     } catch {
@@ -319,23 +376,38 @@ export function startWatchCapture({ pageStart = false, confirmed }: CaptureOptio
     if (!pending) writer.dispose();
     if (shared()[INSTANCE] === instance) delete shared()[INSTANCE];
   };
-  const instance: CaptureInstance = { stop };
+  // Writes the queued events, leaving out the page load that the log's own replay opened
+  const flushQueued = () => {
+    const landed = isReplayLanding(replay, tabId);
+    const queued = (pending || []).filter(({ event }) => !(landed && event.kind === WatchEventKind.NAVIGATE));
+    pending = null;
+    queued.forEach(({ event, value }) => writer.add(event, value));
+  };
+
+  const confirm = () => {
+    if (stopped || confirmedByPanel) return;
+    confirmedByPanel = true;
+    if (pending) flushQueued();
+  };
+  const instance: CaptureInstance = { stop, confirm };
   global[INSTANCE] = instance;
 
   confirmed
     ?.then(async (answer) => {
       if (stopped) return;
+      if (typeof answer.tabId === "number") tabId = answer.tabId;
+      if (confirmedByPanel) return;
       if (!answer.capture) {
         pending = null;
         stop();
         return;
       }
-      tabId = answer.tabId;
       replay = await replayChecked;
-      const landed = isReplayLanding(replay, tabId);
-      const queued = (pending || []).filter(({ event }) => !(landed && event.kind === WatchEventKind.NAVIGATE));
-      pending = null;
-      queued.forEach(({ event, value }) => writer.add(event, value));
+      // The panel may have confirmed while the replay was being read
+      if (confirmedByPanel) return;
+      flushQueued();
     })
-    .catch(() => stop());
+    .catch(() => {
+      if (!confirmedByPanel) stop();
+    });
 }

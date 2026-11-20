@@ -1,6 +1,7 @@
 import { createSlice, PayloadAction } from "@reduxjs/toolkit";
 import { appSettingsInitial, migrateAppSettings } from "@entrypoints/core/initialData/app.ts";
 import { ICON_ITEMS } from "@entrypoints/content/modules/Launcher/LauncherIcons.ts";
+import type { PopupRectChange } from "@entrypoints/shared/types/popupWindow";
 
 const USER_EVENT_SCROLL_CONFIRM = "USER_EVENT_SCROLL_CONFIRM";
 const USER_EVENT_SELECT_CONFIRM = "USER_EVENT_SELECT_CONFIRM";
@@ -88,8 +89,19 @@ const appSlice = createSlice({
       state.launcher.activeIcons = [id];
     },
 
-    setFeaturePopupPosition(state, action: PayloadAction<any>) {
-      state.featurePopupPosition = action.payload;
+    // The moved window keeps its own entry; the shared position follows it so tools without an entry
+    // open where the user last put a window
+    setFeaturePopupPosition(state, action: PayloadAction<PopupRectChange>) {
+      const { id, position } = action.payload;
+      state.featurePopupPosition = position;
+      if (id) {
+        state.featurePopupPositions = { ...state.featurePopupPositions, [id]: position };
+      }
+    },
+
+    /** Closes one tool window and leaves the other open windows alone */
+    closeLauncherActiveIcon(state, action: PayloadAction<string>) {
+      state.launcher.activeIcons = state.launcher.activeIcons.filter((i) => i !== action.payload);
     },
 
     setPreventDefault(state, action: PayloadAction<any>) {
@@ -187,6 +199,7 @@ export const {
   toggleLauncherActiveIcon,
   setLauncherIconOrder,
   forceLauncherActiveIcon,
+  closeLauncherActiveIcon,
   setFeaturePopupPosition,
   setPreventDefault,
   setIsSingleSelect,

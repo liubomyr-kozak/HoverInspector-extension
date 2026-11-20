@@ -48,7 +48,7 @@ Set `FeatureIcon`'s `isBetta` only when the owner designates the tool as beta.
 
 Use `ScenarioPortalFooterButtons` from the sibling `ScenarioPortalFooterButtons.tsx` file for view
 actions such as Save or Compare. Reuse your tool's `HeaderPortalId` value as `portalId`; never borrow
-another tool's id. Leave `containerId` unset to target the shared footer. Render only when actions apply.
+another tool's id. Leave `containerId` unset to target the footer of the tool's own window. Render only when actions apply.
 
 The panel minimum is 320 × 260px; default is 440 × 560px. Check the tool at widths 320px and 440px.
 Use `min-w-0`, truncation for single-line text and wrapping rows to prevent overflow or clipped controls.

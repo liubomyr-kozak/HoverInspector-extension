@@ -44,14 +44,15 @@ const SortableItem = ({
   };
 
   return (
-    <DraggableItem ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }}>
+    <DraggableItem ref={setNodeRef} $visible={isVisible} style={{ transform: CSS.Transform.toString(transform), transition }}>
       {/* Reordering is pointer-only (no keyboard sensor), so the row itself is not a tab stop; its two buttons are */}
       <DragHandle {...attributes} {...listeners} role="group" aria-label={title} tabIndex={-1}>
-        <DragFeatureIcon>
+        <DragFeatureIcon $visible={isVisible}>
           {" "}
           <Icon />
         </DragFeatureIcon>
         <DragFeatureTitle
+          $visible={isVisible}
           type="button"
           onClick={() => onOpen?.(id)}
           title={isActive ? "Opened" : "Open this tool"}
@@ -60,6 +61,7 @@ const SortableItem = ({
           {title}
         </DragFeatureTitle>
         <EyeIconContainer
+          $visible={isVisible}
           type="button"
           onClick={handleEyeClick}
           title={isVisible ? "Hide from toolbar" : "Show on toolbar"}

@@ -37,8 +37,18 @@ export function parseStep(raw: unknown, index: number): ScenarioStep {
     step.alternativeXpaths = raw.alternativeXpaths.filter((item): item is string => typeof item === "string");
   }
   if (typeof raw.delay === "number" && Number.isFinite(raw.delay) && raw.delay >= 0) step.delay = raw.delay;
-  if (typeof raw.enableNavigation === "boolean") step.enableNavigation = raw.enableNavigation;
+  // Playback skips a navigate step unless it is enabled; an agent that writes one wants the page to change
+  if (step.type === StepType.NAVIGATE) step.enableNavigation = raw.enableNavigation !== false;
+  else if (typeof raw.enableNavigation === "boolean") step.enableNavigation = raw.enableNavigation;
   return step;
+}
+
+/** A list of steps from an agent: at least one, at most MAX_STEPS */
+export function parseSteps(raw: unknown): ScenarioStep[] {
+  if (!Array.isArray(raw)) throw new Error(`"steps" must be an array`);
+  if (raw.length === 0) throw new Error(`"steps" must contain at least one step`);
+  if (raw.length > MAX_STEPS) throw new Error(`At most ${MAX_STEPS} steps`);
+  return raw.map(parseStep);
 }
 
 /**
@@ -50,11 +60,7 @@ export function parseScenarioInput(params: BridgeParams, existing: Scenario | nu
   if (typeof title !== "string" || title.trim() === "") throw new Error(`"title" must be a non-empty string`);
 
   let data = existing?.data;
-  if (params.steps !== undefined) {
-    if (!Array.isArray(params.steps)) throw new Error(`"steps" must be an array`);
-    if (params.steps.length > MAX_STEPS) throw new Error(`A scenario can have at most ${MAX_STEPS} steps`);
-    data = params.steps.map(parseStep);
-  }
+  if (params.steps !== undefined) data = parseSteps(params.steps);
   if (!data || data.length === 0) throw new Error(`"steps" must contain at least one step`);
 
   const description = params.description ?? existing?.description;

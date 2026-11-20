@@ -68,6 +68,14 @@ export const WatchLogSettings: React.FC<WatchLogSettingsProps> = ({ settings, ha
           onChange={(allSites) => updateLiveWatchSettings({ allSites })}
         />
       </label>
+      <label className="flex items-center justify-between gap-2">
+        <span>Show groups on page</span>
+        <Switch
+          size="small"
+          checked={settings.showPathDots}
+          onChange={(showPathDots) => updateLiveWatchSettings({ showPathDots })}
+        />
+      </label>
       <div className="flex flex-wrap gap-2 border-0 border-t border-solid border-gray-200 pt-3">
         <Button size="small" icon={<IconDownload size={14} />} disabled={!hasEvents} onClick={onDownload}>
           Download JSON
@@ -79,7 +87,7 @@ export const WatchLogSettings: React.FC<WatchLogSettingsProps> = ({ settings, ha
       {hidden > 0 && (
         <div className="flex items-center gap-2 text-xs text-gray-500">
           <span>
-            {hidden} {hidden === 1 ? "repeat" : "repeats"} hidden
+            {hidden} {hidden === 1 ? "group" : "groups"} hidden
           </span>
           <Button type="link" size="small" className="px-0" onClick={restoreDismissedPatterns}>
             Show all again

@@ -25,9 +25,17 @@ export const useScenarioActions = () => {
    * @param id The ID of the scenario to play
    * @param startFromStep Optional step index to start from
    * @param retry The playback retries a failed step (shown in the execution history)
+   * @param options.recordGif Record this run as a GIF even when the "Record GIF" preference is off
    */
-  const playScenario = (id: string, startFromStep?: number, retry?: boolean) => {
-    dispatch(playScenarioWatcher.getPayload({ id, startFromStep, ...(retry ? { retry } : {}) }));
+  const playScenario = (id: string, startFromStep?: number, retry?: boolean, options?: { recordGif?: boolean }) => {
+    dispatch(
+      playScenarioWatcher.getPayload({
+        id,
+        startFromStep,
+        ...(retry ? { retry } : {}),
+        ...(options?.recordGif ? { recordGif: true } : {}),
+      }),
+    );
   };
 
   /**

@@ -3,6 +3,7 @@ import { startWatchCapture } from "@entrypoints/content/modules/PopupContainer/L
 import {
   isCaptureAnswer,
   LIVE_WATCH_CAPTURE_QUERY,
+  LIVE_WATCH_CAPTURE_UNCONFIRMED,
 } from "@entrypoints/content/modules/PopupContainer/LiveWatch/captureProtocol";
 
 /**
@@ -19,6 +20,13 @@ export default defineContentScript({
       .sendMessage({ type: LIVE_WATCH_CAPTURE_QUERY })
       .then((answer: unknown) => (isCaptureAnswer(answer) ? answer : { capture: false, tabId: null }))
       .catch(() => ({ capture: false, tabId: null }));
-    startWatchCapture({ pageStart: true, confirmed });
+    startWatchCapture({
+      pageStart: true,
+      confirmed,
+      // Fire and forget: the page is going away, nobody waits for the answer
+      releaseUnconfirmed: (events, values) => {
+        browser.runtime.sendMessage({ type: LIVE_WATCH_CAPTURE_UNCONFIRMED, events, values }).catch(() => undefined);
+      },
+    });
   },
 });

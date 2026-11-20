@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { IconBrandGithub, IconBrandSlack, IconDotsVertical, IconExternalLink, IconMailFilled } from "@tabler/icons-react";
-import { Popover } from "antd";
+import { Popover, Tabs } from "antd";
 import { useDispatch, useSelector } from "react-redux";
 import { closestCenter, DndContext, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import { arrayMove, rectSortingStrategy, SortableContext } from "@dnd-kit/sortable";
@@ -22,18 +22,25 @@ import {
   MenuContainer,
   MenuItem,
   MenuItemText,
+  MenuTabPane,
   MenuWrapper,
-  SectionTitle,
 } from "./Launcher.styled";
 import { ICON_ITEMS, LIVE_WATCH, POPUP_SUPPORT_TOOLS } from "./LauncherIcons";
 import SortableItem from "@entrypoints/content/modules/Launcher/SortableItem/SortableItem";
-import { Logo } from "@entrypoints/shared/components/Logo/Logo";
+import { AgentLogo } from "./AgentLogo";
 import { McpBridgeSetting } from "./McpBridgeSetting";
+import { BackupSetting } from "./BackupSetting";
+import { GifLogoSetting } from "./GifLogoSetting";
+import { BackgroundGifSetting } from "./BackgroundGifSetting";
+import { ExtensionVersion } from "./ExtensionVersion";
 import { toggleLiveWatch, useLiveWatchSettings } from "@entrypoints/content/modules/PopupContainer/LiveWatch/store";
+
+type MenuTab = "tools" | "settings";
 
 const Launcher: React.FC = () => {
   const dispatch = useDispatch();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [menuTab, setMenuTab] = useState<MenuTab>("tools");
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const { iconOrder = POPUP_SUPPORT_TOOLS, activeIcons = [] } = useSelector((state: any) => state?.app.launcher);
@@ -142,38 +149,61 @@ const Launcher: React.FC = () => {
     <MenuContainer ref={menuRef} onBlur={handleMenuBlur} role="dialog" aria-label="Tools and settings">
       <MenuWrapper>
         <LeftColumn>
-          <SectionTitle>Tools</SectionTitle>
-          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-            {/*//@ts-ignore*/}
-            <SortableContext items={normalizedIconOrder} strategy={rectSortingStrategy}>
-              <FeaturesGrid>
-                {normalizedIconOrder.map((id) => {
-                  const item = ICON_ITEMS.find((i) => i.id === id);
-                  if (!item) return null;
-                  const isVisible = visibleFeatures.includes(id);
+          <Tabs
+            size="small"
+            activeKey={menuTab}
+            onChange={(key) => setMenuTab(key as MenuTab)}
+            tabBarStyle={{ margin: "0 0 8px" }}
+            items={[
+              {
+                key: "tools",
+                label: "Tools",
+                children: (
+                  <MenuTabPane>
+                    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+                      {/*//@ts-ignore*/}
+                      <SortableContext items={normalizedIconOrder} strategy={rectSortingStrategy}>
+                        <FeaturesGrid>
+                          {normalizedIconOrder.map((id) => {
+                            const item = ICON_ITEMS.find((i) => i.id === id);
+                            if (!item) return null;
+                            const isVisible = visibleFeatures.includes(id);
 
-                  return (
-                    <SortableItem
-                      key={id}
-                      id={id}
-                      title={item.title}
-                      icon={item.icon}
-                      isVisible={isVisible}
-                      isActive={isToolActive(id)}
-                      onToggleVisibility={handleToggleFeatureVisibility}
-                      onOpen={handleOpenFromMenu}
-                    />
-                  );
-                })}
-              </FeaturesGrid>
-            </SortableContext>
-          </DndContext>
-
-          <Divider />
-
-          {/* Extension-wide settings (not tied to one tool) */}
-          <SectionTitle>Settings</SectionTitle>
-          <McpBridgeSetting />
+                            return (
+                              <SortableItem
+                                key={id}
+                                id={id}
+                                title={item.title}
+                                icon={item.icon}
+                                isVisible={isVisible}
+                                isActive={isToolActive(id)}
+                                onToggleVisibility={handleToggleFeatureVisibility}
+                                onOpen={handleOpenFromMenu}
+                              />
+                            );
+                          })}
+                        </FeaturesGrid>
+                      </SortableContext>
+                    </DndContext>
+                  </MenuTabPane>
+                ),
+              },
+              {
+                key: "settings",
+                label: "Settings",
+                // Extension-wide settings (not tied to one tool)
+                children: (
+                  <MenuTabPane>
+                    <McpBridgeSetting />
+                    <GifLogoSetting />
+                    <BackgroundGifSetting />
+                    <BackupSetting />
+                    <ExtensionVersion />
+                  </MenuTabPane>
+                ),
+              },
+            ]}
+          />
 
           <Divider />
 
@@ -228,7 +258,7 @@ const Launcher: React.FC = () => {
   return (
     <LauncherContainer>
       <LauncherBody>
-        <Logo />
+        <AgentLogo />
 
         {normalizedIconOrder
           .filter((id) => visibleFeatures.includes(id)) // Only show visible features

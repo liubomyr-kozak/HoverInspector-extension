@@ -123,3 +123,21 @@ export function patternActions(events: WatchEvent[], origin: string): WatchEvent
     .flatMap((item) => Array.from({ length: item.repeat }, () => item.event))
     .slice(-WATCH_EVENT_LIMIT);
 }
+
+/**
+ * The actions groups are found in: like patternActions, but a page change stays in the list right after the step
+ * that opened it (or alone), with the page's title, so a journey knows which page each step was done on.
+ */
+export function journeyActions(events: WatchEvent[], origin: string): WatchEvent[] {
+  const own = events.filter((event) => event.origin === origin).slice(-WATCH_EVENT_LIMIT * 2);
+  const byId = new Map(own.map((event) => [event.id, event]));
+  return smartItems(own)
+    .flatMap((item) => {
+      const actions = Array.from({ length: item.repeat }, () => item.event);
+      if (item.event.kind === WatchEventKind.NAVIGATE || !item.opensUrl) return actions;
+      const opened = item.sourceIds.map((id) => byId.get(id)).filter((event) => event?.kind === WatchEventKind.NAVIGATE);
+      const page = opened[opened.length - 1];
+      return page ? [...actions, page] : actions;
+    })
+    .slice(-WATCH_EVENT_LIMIT);
+}

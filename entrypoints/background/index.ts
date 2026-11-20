@@ -8,6 +8,13 @@ import { handleAutomationTabPort, registerAutomationTabListeners } from "./autom
 import { registerFrameAgentRelay } from "./frameAgentRelay.ts";
 import { registerLiveWatchCapture } from "./liveWatchCapture.ts";
 import { registerMcpBridge } from "./mcpBridge/bridgeConnection";
+import { registerAgentTab } from "./mcpBridge/agentTab";
+import { registerPageCapture } from "./pageCapture";
+import { registerBackupActions } from "./backup/actions";
+import { registerBackupAutoSave } from "./backup/autoSave";
+import { registerGifRecording } from "./gifRecording/register";
+import { stopRecordingFromToolbar } from "./gifRecording/recordingBadge";
+import { registerDevReload } from "./devReload";
 
 let lastBrowserAction;
 
@@ -34,12 +41,15 @@ export default defineBackground({
 
       lastBrowserAction = Date.now();
 
+      await Ext.session.ready;
+
+      // While the tab records a GIF its icon is the Stop button, and the extension stays on
+      if (tab.id !== undefined && (await stopRecordingFromToolbar(tab.id, Ext.session.isActive(tab.id)))) return;
+
       // A tab that is still loading can be activated: the script is injected once the document is idle
       if (skipTab(tab, { allowLoading: true })) {
         return;
       }
-
-      await Ext.session.ready;
 
       if (Ext.session.isActive(tab.id as number)) {
         await Ext.session.deactivate(tab.id as number);
@@ -84,6 +94,12 @@ export default defineBackground({
     registerFrameAgentRelay();
     registerLiveWatchCapture();
     registerMcpBridge();
+    registerPageCapture();
+    registerAgentTab();
+    registerBackupActions();
+    registerBackupAutoSave();
+    registerGifRecording();
+    registerDevReload();
 
     const debounceMap: Record<number, NodeJS.Timeout> = {};
 

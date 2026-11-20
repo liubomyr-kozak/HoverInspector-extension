@@ -84,24 +84,29 @@ const menu = page.getByRole("dialog", { name: "Tools and settings" });
 if (await menu.isVisible()) await page.keyboard.press("Escape");
 await page.waitForTimeout(800);
 
-// 6. Set the panel width: the panel is the first fixed/absolute ancestor of the header container
+// 6. Set the panel width. Every open tool has its own window with its own header container
+// (id "popup-header-container-<tool id>"); a window is the first fixed/absolute ancestor of it.
 await page.evaluate((width) => {
   const root = document.querySelector("hover-inspector").shadowRoot;
-  let panel = root.querySelector("#popup-header-container");
-  while (panel && panel.parentElement && !["fixed", "absolute"].includes(getComputedStyle(panel).position)) {
-    panel = panel.parentElement;
+  for (const header of root.querySelectorAll("[id^='popup-header-container-']")) {
+    let panel = header;
+    while (panel && panel.parentElement && !["fixed", "absolute"].includes(getComputedStyle(panel).position)) {
+      panel = panel.parentElement;
+    }
+    if (panel) panel.style.width = `${width}px`;
   }
-  if (panel) panel.style.width = `${width}px`;
 }, WIDTH);
 await page.waitForTimeout(300);
 
 // 7. Report
-const header = await page.evaluate(
-  () => document.querySelector("hover-inspector").shadowRoot.querySelector("#popup-header-container")?.textContent,
+const header = await page.evaluate(() =>
+  [...document.querySelector("hover-inspector").shadowRoot.querySelectorAll("[id^='popup-header-container-']")].map(
+    (el) => el.textContent,
+  ),
 );
 const shot = path.join(OUT, `${TOOL.replace(/\W+/g, "-")}-${WIDTH}.png`);
 await page.screenshot({ path: shot });
-console.log("header:", header);
+console.log("headers (one per open window):", header);
 console.log("errors:", errors);
 console.log("screenshot:", shot);
 

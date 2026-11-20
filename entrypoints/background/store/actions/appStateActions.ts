@@ -1,6 +1,14 @@
 import AppStorageService from "@entrypoints/core/services/storage/AppStorageService.ts";
 import { appSettingsInitial } from "@entrypoints/core/initialData/app.ts";
 import ExtensionLoader from "@entrypoints/core/services/ExtensionLoader.ts";
+import type { PopupRectChange } from "@entrypoints/shared/types/popupWindow";
+import { isPopupRect, sanitizePopupRects } from "@entrypoints/shared/utils/popupWindowLayout";
+
+const isPopupRectChange = (value: unknown): value is PopupRectChange => {
+  if (!value || typeof value !== "object") return false;
+  const { id, position } = value as Record<string, unknown>;
+  return (id === undefined || typeof id === "string") && isPopupRect(position);
+};
 
 /**
  * Every settings change is a read-modify-write of the whole settings object. Running them one at a
@@ -45,10 +53,16 @@ export const appStateActions = {
     }));
   },
 
-  changeFeaturePopupPosition: async ({ data: featurePopupPosition }) => {
+  // Merged into the saved map inside the queue, so two windows saved close together keep both entries
+  changeFeaturePopupPosition: async ({ data }: { data: unknown }) => {
+    if (!isPopupRectChange(data)) return;
+    const { id, position } = data;
     await updateAppState((setting) => ({
       ...setting,
-      featurePopupPosition,
+      featurePopupPosition: position,
+      featurePopupPositions: id
+        ? { ...sanitizePopupRects(setting.featurePopupPositions), [id]: position }
+        : sanitizePopupRects(setting.featurePopupPositions),
     }));
   },
 

@@ -110,10 +110,12 @@ export interface WatchPanelLayout {
   y: number;
   width: number;
   height: number;
-  /** Height of the repeats under the log, set with the splitter; 0 fits them to their content */
+  /** Height of the groups under the log, set with the splitter; 0 fits them to their content */
   dockHeight: number;
-  /** The repeats fill the panel and the log list is not drawn */
+  /** The groups take the whole panel and the log is out of sight (it keeps recording) */
   dockFull: boolean;
+  /** The window is folded into the minimized pill; watching and replays go on */
+  minimized: boolean;
 }
 
 /** Live watching preferences, kept in browser.storage.local */
@@ -122,6 +124,8 @@ export interface LiveWatchSettings {
   enabled: boolean;
   /** Patterns the user asked not to suggest again */
   dismissedPatterns: string[];
+  /** Steps the user took out of a group, by group id: the indices in the group's full chain */
+  removedSteps: Record<string, number[]>;
   /** Fields for which the user asked not to suggest scenarios again */
   mutedFields: string[];
   mode: WatchLogMode;
@@ -129,6 +133,8 @@ export interface LiveWatchSettings {
   limit: number;
   /** The log lists every site, not only the one the tab is on */
   allSites: boolean;
+  /** Numbered dots on the page mark the elements of the path the user walked before */
+  showPathDots: boolean;
   panel: WatchPanelLayout;
 }
 
@@ -148,3 +154,67 @@ export interface WatchLogItem {
   /** The click or key that opened this page (smart view: the navigation is part of the click) */
   opensUrl?: string;
 }
+
+/** A short journey the user walked and can run again; its marker on the page shows where it continues */
+export interface ActionGroup {
+  /** Stable for the same steps: a hash of their signatures */
+  id: string;
+  /** 1 for the group the user walked first among those shown, then 2, 3: the number shown in the marker and in the panel */
+  number: number;
+  /** "<start page> → <end page>" in words the user knows from the pages' titles */
+  name: string;
+  /** Replayable actions in order (no page changes) */
+  events: WatchEvent[];
+  /** How many times the user walked it (a repeated chain counts its repeats) */
+  count: number;
+  /** The page of each step, in the page's title without the site's name (the route when the page has no title) */
+  pages: string[];
+  /** Index of each step in the group's full chain, which a removed step is remembered by (the step's own index when none was removed) */
+  sourceIndex?: number[];
+}
+
+/** How the last replay of a group ended, shown on its row until the user runs that group again (or half an hour passes) */
+export enum GroupOutcomeKind {
+  DONE = "done",
+  STOPPED = "stopped",
+}
+
+export interface GroupOutcome {
+  /** The group the replay played */
+  id: string;
+  kind: GroupOutcomeKind;
+  /** Stopped: the index of the step that did not work */
+  step?: number;
+  /** Stopped: why it did not work */
+  reason?: string;
+  /** When the replay ended */
+  finishedAt?: number;
+}
+
+/** What a generated field value looks like */
+export enum RandomValueKind {
+  EMAIL = "email",
+  PHONE = "phone",
+  URL = "url",
+  NUMBER = "number",
+  POSTAL_CODE = "postalCode",
+  NAME = "name",
+  TEXT = "text",
+  LONG_TEXT = "longText",
+}
+
+/** What the page says about a field, which decides the kind and the length of a generated value */
+export interface RandomValueField {
+  /** The input type ("text" for a textarea) */
+  type: string;
+  /** Label, name, id, placeholder and autocomplete joined, to look for hints in */
+  hint: string;
+  isTextarea?: boolean;
+  maxLength?: number;
+  minLength?: number;
+  min?: number;
+  max?: number;
+}
+
+/** Values the user typed into fields, newest last, by field key (see rememberedValues.ts) */
+export type RememberedValues = Record<string, string[]>;

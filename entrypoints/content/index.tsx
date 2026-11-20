@@ -9,6 +9,7 @@ import {
   PROD_SCRIPT_INJECTED,
   SCRIPT_INJECTION_ERROR,
   HOVER_INSPECTOR_MCP_CALL,
+  HOVER_INSPECTOR_STOP_GIF,
 } from "@entrypoints/shared/globalEvents";
 import { isProduction } from "@entrypoints/shared/helpers";
 
@@ -16,6 +17,7 @@ import { isProduction } from "@entrypoints/shared/helpers";
 import "./style.css";
 
 import { onMessage } from "@entrypoints/features/extension/messaging.ts";
+import { listenForGifCueMessages } from "@entrypoints/shared/gifRecording/cueVisibility";
 import { store } from "@entrypoints/content/store/createStore.ts";
 import { setActiveApp, setDisableApp } from "@entrypoints/content/store/app/app.slice.ts";
 import { selectRecording, selectRecordingPaused } from "@entrypoints/content/store/automation/automation.slice.ts";
@@ -24,6 +26,11 @@ import { injectScript } from "@entrypoints/shared/utils/scriptInjection.ts";
 import { isContentCall } from "@entrypoints/core/mcp/protocol";
 import type { ContentCallResult } from "@entrypoints/core/mcp/types";
 import { handleContentCall } from "./mcp/contentTools";
+import { disposeAnnotations } from "./mcp/annotations";
+import { getGifRecorderState, onGifStopRequested, reportGifIndicator } from "@entrypoints/shared/gifRecording/client";
+import { stopActiveGifRecording, stopGifFromToolbar } from "@entrypoints/content/modules/PopupContainer/AutomationScenarios/utils/gifRecording/stopActiveGifRecording";
+import { isManualStartPending } from "@entrypoints/shared/gifRecording/manualRecorder";
+import { createEscapeListeners } from "./escape/createEscapeListeners";
 
 export default defineContentScript({
   matches: ["*://*/*"],
@@ -44,17 +51,36 @@ export default defineContentScript({
     const removeListeners: Array<() => void> = [];
     ctx.onInvalidated(() => removeListeners.forEach((remove) => remove()));
 
+    // The replay cue is taken off the screen for the moment of a GIF screenshot only
+    removeListeners.push(listenForGifCueMessages());
+
     removeListeners.push(onMessage(HOVER_INSPECTOR_CHECK_SCRIPT, (data) => {
       return { checkAppHealth: true };
     }));
 
     removeListeners.push(onMessage(HOVER_INSPECTOR_DEACTIVATE, (data) => {
       store.dispatch(setDisableApp());
+      disposeAnnotations();
     }));
+    // An AI agent's boxes and labels, with their scroll listeners, go with the old instance too
+    removeListeners.push(disposeAnnotations);
 
     removeListeners.push(onMessage(HOVER_INSPECTOR_ACTIVATE, (data) => {
       store.dispatch(setActiveApp());
     }));
+
+    // A click on the toolbar icon while this tab records a GIF (see background/gifRecording/recordingBadge.ts)
+    removeListeners.push(onMessage(HOVER_INSPECTOR_STOP_GIF, (message) =>
+      message.sender.id === browser.runtime.id ? stopGifFromToolbar() : { handled: false },
+    ));
+    // Stop was clicked while no page could take it: this one goes on with the recording and saves it at once
+    removeListeners.push(onGifStopRequested(() => void stopActiveGifRecording()));
+    // The browser drops the "REC" badge on navigation; a page restored from the back/forward cache sets it again
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted && getGifRecorderState().sessionId) void reportGifIndicator();
+    };
+    window.addEventListener("pageshow", onPageShow);
+    removeListeners.push(() => window.removeEventListener("pageshow", onPageShow));
 
     // Script injection message handlers
     removeListeners.push(onMessage(DEV_SCRIPT_INJECTED, (message) => {
@@ -104,32 +130,21 @@ export default defineContentScript({
 
         root.render(<ExtensionRoot shadowRoot={ui.shadow} />);
 
-        // Esc turns the extension off, except while typing (in the page or in our panels) or while one of
-        // our dropdowns/dialogs is open. Events from the shadow root reach the document retargeted to the
-        // host, so hotkeys-js could not tell an Esc in our own input apart and closed everything.
-        const onEscape = (event: KeyboardEvent) => {
-          if (event.key !== "Escape" || event.defaultPrevented) return;
-          // A scenario pressing Esc on the page (key press step) must not switch the extension off mid-playback
-          if (!event.isTrusted) return;
-
-          const path = event.composedPath();
-          // While recording, Esc on the page (closing the page's own dialog...) is a step of the scenario
-          const state = store.getState();
-          if (selectRecording(state) && !selectRecordingPaused(state) && !path.includes(ui.shadowHost)) return;
-          const target = path[0] as HTMLElement | undefined;
-          if (target?.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target?.tagName || "")) return;
-
-          // Inside our UI, Esc first closes the open dropdown / dialog / menu
-          const inOverlay = path.some(
-            (node) =>
-              node instanceof HTMLElement &&
-              (/^(dialog|listbox|menu|combobox)$/.test(node.getAttribute("role") || "") ||
-                /ant-(select|dropdown|popover|modal)/.test(typeof node.className === "string" ? node.className : "")),
-          );
-          if (path.includes(ui.shadowHost) && inOverlay) return;
-
-          ExtensionStorageManager.deactivateAppInTab();
-        };
+        // Esc stops a GIF recording, otherwise it turns the extension off (see getEscapeAction)
+        const { onCapture: onEscapeForGif, onBubble: onEscape } = createEscapeListeners({
+          getContext: () => {
+            const state = store.getState();
+            return {
+              shadowHost: ui.shadowHost,
+              isRecordingSteps: selectRecording(state) && !selectRecordingPaused(state),
+              gifPhase: getGifRecorderState().phase,
+              isGifStartPending: isManualStartPending(),
+            };
+          },
+          stopGif: () => void stopActiveGifRecording(),
+          deactivate: () => ExtensionStorageManager.deactivateAppInTab(),
+        });
+        window.addEventListener("keydown", onEscapeForGif, true);
         document.addEventListener("keydown", onEscape);
 
         // Focus rings only while the user navigates with the keyboard: Chrome also matches :focus-visible
@@ -144,6 +159,7 @@ export default defineContentScript({
         window.addEventListener("pointerdown", onPointerNav, true);
 
         const removeListeners = () => {
+          window.removeEventListener("keydown", onEscapeForGif, true);
           document.removeEventListener("keydown", onEscape);
           window.removeEventListener("keydown", onKeyboardNav, true);
           window.removeEventListener("pointerdown", onPointerNav, true);

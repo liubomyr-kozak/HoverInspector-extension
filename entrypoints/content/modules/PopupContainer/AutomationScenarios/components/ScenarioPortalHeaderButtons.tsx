@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import styled from "styled-components";
+import { usePopupWindowContainers } from "@entrypoints/content/modules/PopupContainer/PopupWindowContext";
 
 // Enum for portal IDs - now universal for all features
 export enum HeaderPortalId {
@@ -25,13 +26,15 @@ export const PortalModalHeader: React.FC<{
   portalId: string;
 }> = ({ children, portalId }) => {
   const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(null);
+  // The header of the window this tool is shown in, not of another open tool
+  const { headerContainerId } = usePopupWindowContainers();
 
   useEffect(() => {
     // Find the shadow root
     const shadowRoot = document.querySelector("hover-inspector")?.shadowRoot as ShadowRoot | null;
 
     if (shadowRoot) {
-      const container = shadowRoot.querySelector("#popup-header-container") as HTMLElement | null;
+      const container = shadowRoot.querySelector(`#${headerContainerId}`) as HTMLElement | null;
 
       if (container) {
         // Check if a portal with this ID already exists
@@ -63,7 +66,7 @@ export const PortalModalHeader: React.FC<{
 
     // If no container is found, just return an empty cleanup function
     return () => {};
-  }, [portalId]);
+  }, [portalId, headerContainerId]);
 
   // Render nothing until the container is ready
   if (!portalContainer) return null;

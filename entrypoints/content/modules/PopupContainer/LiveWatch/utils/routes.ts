@@ -1,5 +1,3 @@
-import { DetectedPattern } from "../types";
-
 /** A path segment that names one record rather than a page: a number, a GUID, a hex or mixed id */
 const ID_SEGMENT = /^(?:\d+|[0-9a-f]{8}-[0-9a-f-]{4,}|(?=[0-9a-z_-]*\d)[0-9a-z_-]{12,})$/i;
 
@@ -23,25 +21,27 @@ export function routeOf(url: string | undefined): string {
   return `/${segments.join("/")}`;
 }
 
-export interface RouteGroup {
-  route: string;
-  /** The tab is on this page now */
-  current: boolean;
-  patterns: DetectedPattern[];
+/** What a page without a known title is called: the last path segment that names a page, not a record ("/a/:id/configurations" gives "configurations") */
+export function routeLabel(route: string): string {
+  const segment = route
+    .split("/")
+    .filter((part) => part && part !== ":id")
+    .pop();
+  if (!segment) return "Home";
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
 }
 
-/**
- * Repeats grouped by the page their latest round starts on, the current page first, then in the order of the
- * best chain of each group. Chains keep their order inside a group.
- */
-export function groupByRoute(patterns: DetectedPattern[], currentRoute: string): RouteGroup[] {
-  const groups = new Map<string, RouteGroup>();
-  patterns.forEach((pattern) => {
-    const route = routeOf(pattern.events[0]?.url);
-    const group = groups.get(route) ?? { route, current: route === currentRoute, patterns: [] };
-    group.patterns.push(pattern);
-    groups.set(route, group);
-  });
-  const list = [...groups.values()];
-  return [...list.filter((group) => group.current), ...list.filter((group) => !group.current)];
+/** Whether `ancestor` is a page above `route` in the path ("/a/:id" is above "/a/:id/b/c") */
+export function isAncestorRoute(ancestor: string, route: string): boolean {
+  const base = ancestor === "/" ? "" : ancestor;
+  return route !== ancestor && route.startsWith(`${base}/`);
+}
+
+/** Whether `ancestor` is the page right above `route`: one path segment less */
+export function isParentRoute(ancestor: string, route: string): boolean {
+  return isAncestorRoute(ancestor, route) && !route.slice(ancestor === "/" ? 1 : ancestor.length + 1).includes("/");
 }

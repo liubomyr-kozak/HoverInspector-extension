@@ -42,6 +42,7 @@ import {
   saveElementDetailsPanelPosition,
 } from "@entrypoints/background/store/backgroundSlice.ts";
 import { appSettingsInitial, migrateAppSettings } from "@entrypoints/core/initialData/app.ts";
+import type { PopupRectChange } from "@entrypoints/shared/types/popupWindow";
 
 class ExtensionStorageManager {
   async initInitialData() {
@@ -81,8 +82,8 @@ class ExtensionStorageManager {
     return await changeLauncherActiveFeature(launcherIconOrder);
   }
 
-  async changeFeaturePopupPosition(featurePopupPosition) {
-    return await changeFeaturePopupPosition(featurePopupPosition);
+  async changeFeaturePopupPosition(change: PopupRectChange) {
+    return await changeFeaturePopupPosition(change);
   }
 
 

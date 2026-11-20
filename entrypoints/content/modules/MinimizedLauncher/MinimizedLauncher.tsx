@@ -4,12 +4,16 @@ import { Rnd } from "react-rnd";
 import { onChangeMinimizedLauncherPosition } from "@entrypoints/content/store/app/saga-action/app.saga.action.ts";
 import { MinimizedFeature } from "./components/MinimizedFeature";
 import { BodyPortal } from "@entrypoints/shared/components/BodyPortal";
+import { LiveWatchMinimized } from "./components/LiveWatchMinimized";
+import { useLiveWatchMinimized } from "@entrypoints/content/modules/PopupContainer/LiveWatch/store";
 
 // Main minimized launcher component
 export const MinimizedLauncher: React.FC = () => {
   const dispatch = useDispatch();
   const minimizedPosition = useSelector((state: any) => state?.app.launcher.minimizedPosition || { x: 20, y: 20 });
   const { minimizedFeatures = [] } = useSelector((state: any) => state?.app);
+
+  const liveWatchMinimized = useLiveWatchMinimized();
 
   const rndRef = useRef<Rnd | null>(null);
   // Re-render on window resize (and once the pill is measured) so the clamp below uses current sizes
@@ -19,7 +23,7 @@ export const MinimizedLauncher: React.FC = () => {
     onResize();
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
-  }, [minimizedFeatures.length]);
+  }, [minimizedFeatures.length, liveWatchMinimized]);
 
   const pill = rndRef.current?.getSelfElement();
   const pillWidth = pill?.offsetWidth || 160;
@@ -60,6 +64,7 @@ export const MinimizedLauncher: React.FC = () => {
         {minimizedFeatures.map((featureId, index) => (
           <MinimizedFeature key={`minimized-${featureId}`} featureId={featureId} />
         ))}
+        {liveWatchMinimized && <LiveWatchMinimized />}
       </Rnd>
     </div>
     // </BodyPortal>

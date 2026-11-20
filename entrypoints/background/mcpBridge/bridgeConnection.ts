@@ -3,6 +3,7 @@ import { browser } from "wxt/browser";
 import {
   errorMessage,
   isBridgeRequest,
+  MCP_AGENT_ACTIVITY_KEY,
   MCP_BRIDGE_MAX_MESSAGE_BYTES,
   MCP_BRIDGE_PING_MS,
   MCP_BRIDGE_PROTOCOL,
@@ -15,10 +16,12 @@ import {
   McpBridgeState,
   type BridgeRequest,
   type ExtensionToServerMessage,
+  type McpAgentActivity,
   type McpBridgeSettings,
   type McpBridgeStatus,
 } from "@entrypoints/core/mcp/types";
 
+import { markAgentTab } from "./agentTab";
 import { handleBridgeRequest } from "./handlers";
 
 /**
@@ -51,7 +54,26 @@ function send(message: ExtensionToServerMessage) {
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
 }
 
+/** Agents poll often; one storage write per this interval is enough for the launcher's indicator */
+const ACTIVITY_WRITE_MS = 2_000;
+let lastActivity: McpAgentActivity | null = null;
+
+/** Tells the launcher an agent is working, so the user sees it (see Launcher/AgentLogo.tsx) */
+function recordActivity(request: BridgeRequest) {
+  const activity: McpAgentActivity = {
+    method: request.method,
+    recordGif: request.params.recordGif === true,
+    at: Date.now(),
+  };
+  const same = lastActivity?.method === activity.method && lastActivity.recordGif === activity.recordGif;
+  if (same && lastActivity && activity.at - lastActivity.at < ACTIVITY_WRITE_MS) return;
+  lastActivity = activity;
+  browser.storage.local.set({ [MCP_AGENT_ACTIVITY_KEY]: activity }).catch(() => undefined);
+}
+
 async function answer(request: BridgeRequest) {
+  recordActivity(request);
+  markAgentTab(request);
   try {
     const result = await handleBridgeRequest(request.method, request.params);
     send({ type: "response", id: request.id, ok: true, result });

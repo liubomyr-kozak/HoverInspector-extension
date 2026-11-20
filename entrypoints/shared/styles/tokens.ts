@@ -30,6 +30,8 @@ export const tokens = {
     warning: "#b45309",
     warningBg: "#fffbeb",
     focusRing: "#2563eb",
+    /** One colour per Live Watching action group, each at least 4.5:1 with a white number (blue-600, violet-600, emerald-700, amber-700, rose-700, cyan-700, fuchsia-700, slate-600) */
+    group: ["#2563eb", "#7c3aed", "#047857", "#b45309", "#be123c", "#0e7490", "#a21caf", "#475569"],
   },
   radius: { sm: 4, md: 6, lg: 8 },
   /** Control heights: small (chips, compact toolbars) and default (inputs, buttons) */

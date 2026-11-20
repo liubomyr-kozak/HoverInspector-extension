@@ -27,6 +27,13 @@ import React from "react";
 import { parseSelectValues } from "./recordingUtils";
 import { describeKeyCombo, parseKeyCombo, pressKey } from "./keyboardUtils";
 import { resolveStoredValues } from "./storedValues";
+import { showReplayCue } from "./replayCue/replayCue.saga";
+import { ReplayCueKind } from "./replayCue/types";
+import { captureAfterStep } from "./gifRecording/scenarioGifCapture.saga";
+import { isSameDocumentNavigation, NAVIGATION_LOAD_TIMEOUT_MS, SAME_DOCUMENT_SETTLE_MS } from "./navigationUtils";
+import { isPageUnloading } from "./executionSession";
+import { isGifStopRequested } from "@entrypoints/shared/gifRecording/client";
+import { setNativeValue } from "@entrypoints/shared/utils/setNativeValue";
 
 /**
  * Default delay between steps in milliseconds
@@ -299,19 +306,6 @@ function setEditableText(element: HTMLElement, value: string) {
 }
 
 /**
- * Sets a form control value in a way that frameworks tracking the value (React, Vue...) notice
- */
-function setNativeValue(element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string) {
-  const prototype = Object.getPrototypeOf(element);
-  const setter = Object.getOwnPropertyDescriptor(prototype, "value")?.set;
-  if (setter) {
-    setter.call(element, value);
-  } else {
-    element.value = value;
-  }
-}
-
-/**
  * Gets a description of a step
  */
 export function getStepDescription(step: ScenarioStep): string {
@@ -376,6 +370,8 @@ export function* executeClickStep(step: ScenarioStep) {
   }
 
   (element as HTMLElement).scrollIntoView?.({ block: "center", inline: "nearest" });
+  // Show where the click lands; the pointer has arrived when this returns
+  yield call(showReplayCue, element, ReplayCueKind.CLICK);
 
   // Dispatch the full pointer sequence: many UI libraries react to mousedown/pointerdown, not just click
   const eventInit = { bubbles: true, cancelable: true, view: window, button: 0 };
@@ -392,6 +388,7 @@ export function* executeClickStep(step: ScenarioStep) {
 export function* executeHoverStep(step: ScenarioStep) {
   const element: Element = yield call(findStepElement, step, "hover");
   scrollIntoViewIfNeeded(element);
+  yield call(showReplayCue, element, ReplayCueKind.POINT);
 
   // Trigger the pointer/mouse enter events on the element
   element.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
@@ -407,6 +404,7 @@ export function* executeHoverStep(step: ScenarioStep) {
 export function* executeInputStep(step: ScenarioStep) {
   const element: Element = yield call(findStepElement, step, "input");
   scrollIntoViewIfNeeded(element);
+  yield call(showReplayCue, element, ReplayCueKind.POINT);
 
   if (element instanceof HTMLElement && element.isContentEditable) {
     setEditableText(element, step.value || "");
@@ -439,7 +437,9 @@ export function* executeGetTextStep(step: ScenarioStep) {
       ? element.value
       : ((element as HTMLElement).innerText ?? element.textContent ?? "").trim();
   const key = (step.value || "").trim() || `text_${Date.now().toString(36)}`;
-  yield put(automationActions.setStoredValue({ key, value: text }));
+  // A password is still usable as ${key} in later steps, but get_scenario_run never shows it to an agent
+  const secret = element instanceof HTMLInputElement && element.type === "password";
+  yield put(automationActions.setStoredValue({ key, value: text, secret }));
 }
 
 // Steps whose value may use stored values (${key}). Code steps are left alone: ${...} is JavaScript there.
@@ -466,6 +466,7 @@ export function* executeKeyPressStep(step: ScenarioStep) {
   if (step.xpath) {
     element = yield call(findStepElement, step, "key press");
     scrollIntoViewIfNeeded(element);
+    yield call(showReplayCue, element, ReplayCueKind.POINT);
     if (element !== document.activeElement) {
       (element as HTMLElement).focus?.({ preventScroll: true });
     }
@@ -579,13 +580,8 @@ export function* executeRedirectStep(step: ScenarioStep) {
     return;
   }
 
-  // Navigate to the URL
-  window.location.href = step.value;
-
-  // Wait for the page to load
-  yield new Promise((resolve) => {
-    window.addEventListener("load", resolve, { once: true });
-  });
+  // Navigate to the URL and wait for the page to load
+  yield call(goToUrl, step.value);
 }
 
 /**
@@ -597,6 +593,26 @@ export function isCurrentUrl(url: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Goes to a URL and waits until the step may go on. A fragment-only change (hash routing) stays on the same
+ * document and never fires `load`, so it only waits for the SPA to react; waiting for `load` there hung the
+ * run for good, and a run that never ends never saves its GIF. A navigation that neither loads nor unloads
+ * the page within the limit fails the step instead of hanging.
+ */
+function* goToUrl(url: string) {
+  const sameDocument = isSameDocumentNavigation(url, window.location.href);
+  window.location.href = url;
+  if (sameDocument) {
+    yield delay(SAME_DOCUMENT_SETTLE_MS);
+    return;
+  }
+  const { timedOut } = yield race({
+    loaded: new Promise((resolve) => window.addEventListener("load", resolve, { once: true })),
+    timedOut: delay(NAVIGATION_LOAD_TIMEOUT_MS),
+  });
+  if (timedOut && !isPageUnloading()) throw new Error(`The page did not load: ${url}`);
 }
 
 /**
@@ -623,13 +639,8 @@ export function* executeNavigateStep(step: ScenarioStep) {
     return;
   }
 
-  // Navigate to the URL
-  window.location.href = step.value;
-
-  // Wait for the page to load
-  yield new Promise((resolve) => {
-    window.addEventListener("load", resolve, { once: true });
-  });
+  // Navigate to the URL and wait for the page to load
+  yield call(goToUrl, step.value);
 
   // Navigation completed - console.log removed\n
 }
@@ -674,6 +685,7 @@ export function* executeSelectStep(step: ScenarioStep) {
     throw new Error(`Element with XPath ${step.xpath} is not a select element`);
   }
   scrollIntoViewIfNeeded(element);
+  yield call(showReplayCue, element, ReplayCueKind.POINT);
 
   // Options are matched by value, then by their visible text (steps written by hand often use the label)
   const options = Array.from(element.options);
@@ -1093,7 +1105,8 @@ export function* executeSteps(
       }
 
       // Check if execution should be stopped
-      const shouldStop = yield select(getShouldStop);
+      // The GIF's Stop also counts when it came before this run reset the flag
+      const shouldStop = (yield select(getShouldStop)) || isGifStopRequested();
       if (shouldStop) {
         return yield call(finalizeExecutionLog, ExecutionStatus.CANCELLED);
       }
@@ -1119,6 +1132,9 @@ export function* executeSteps(
 
         // Execute the step and record the log entry
         const logEntry = yield call(executeStep, steps[i], i);
+
+        // For a GIF recording: the page as the step left it (a no-op when nothing is being recorded)
+        yield call(captureAfterStep);
 
         // Mark step as completed
         yield put(automationActions.setStepStatus({ index: i, status: ExecutionStatus.SUCCESS }));

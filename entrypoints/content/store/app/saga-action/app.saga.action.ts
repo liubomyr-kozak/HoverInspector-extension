@@ -5,8 +5,11 @@ import ExtensionStorageManager from "@entrypoints/core/services/storage/Extensio
 import DomNodeManager from "@entrypoints/core/services/dom/DomNodeManager.ts";
 import { FreezeSelect } from "@entrypoints/core/services/FreezeSelect.ts";
 import { sagaEnhancer } from "@entrypoints/core/libs/sagaEnhancer.ts";
+import type { PopupRectChange } from "@entrypoints/shared/types/popupWindow";
+import { fitPopupRectIntoWindow } from "@entrypoints/shared/utils/popupWindowLayout";
 import {
   clearAllActiveIcons,
+  closeLauncherActiveIcon,
   forceLauncherActiveIcon,
   setFeaturePopupPosition,
   setLauncherIconOrder,
@@ -124,11 +127,13 @@ export const onChangeLauncherIconOrder = sagaEnhancer(function* changeLauncherIc
 export const onChangeFeaturePopupPosition = sagaEnhancer(function* changeFeaturePopupPositionFn({
   payload,
 }: {
-  payload: any;
+  payload: PopupRectChange;
 }) {
-  yield ExtensionStorageManager.changeFeaturePopupPosition(payload);
-
+  // Redux first: windows save independently, and a watcher that cancels the previous run must not
+  // lose the update of the other window
   yield put(setFeaturePopupPosition(payload));
+
+  yield ExtensionStorageManager.changeFeaturePopupPosition(payload);
 });
 
 export const onChangeLauncherActiveFeature = sagaEnhancer(function* changeLauncherActiveFeatureFn({
@@ -154,43 +159,19 @@ export const onChangeLauncherActiveFeature = sagaEnhancer(function* changeLaunch
 
   yield ExtensionStorageManager.changeLauncherActiveFeature(state.app.launcher.activeIcons);
 
-  // Check if feature popup goes out of window bounds and adjust position if needed
-  const { featurePopupPosition } = state.app;
-  const windowWidth = window.innerWidth;
-  const windowHeight = window.innerHeight;
+  // Keep the opened window inside the browser window: its own saved place, or the shared fallback
+  const { featurePopupPosition, featurePopupPositions } = state.app;
+  const ownPosition = featurePopupPositions?.[item.id];
+  const fitted = fitPopupRectIntoWindow(ownPosition ?? featurePopupPosition, {
+    width: window.innerWidth,
+    height: window.innerHeight,
+  });
 
-  let adjustedPosition = { ...featurePopupPosition };
-  let needsAdjustment = false;
+  if (fitted) {
+    const change: PopupRectChange = { id: ownPosition ? item.id : undefined, position: fitted };
+    yield put(setFeaturePopupPosition(change));
 
-  // Check if popup goes out of right boundary
-  if (featurePopupPosition.x + featurePopupPosition.width > windowWidth) {
-    adjustedPosition.x = Math.max(0, windowWidth - featurePopupPosition.width);
-    needsAdjustment = true;
-  }
-
-  // Check if popup goes out of bottom boundary
-  if (featurePopupPosition.y + featurePopupPosition.height > windowHeight) {
-    adjustedPosition.y = Math.max(0, windowHeight - featurePopupPosition.height);
-    needsAdjustment = true;
-  }
-
-  // Check if popup goes out of left boundary
-  if (featurePopupPosition.x < 0) {
-    adjustedPosition.x = 0;
-    needsAdjustment = true;
-  }
-
-  // Check if popup goes out of top boundary
-  if (featurePopupPosition.y < 0) {
-    adjustedPosition.y = 0;
-    needsAdjustment = true;
-  }
-
-  // If position needs adjustment, update both Redux state and localStorage
-  if (needsAdjustment) {
-    yield put(setFeaturePopupPosition(adjustedPosition));
-
-    yield ExtensionStorageManager.changeFeaturePopupPosition(adjustedPosition);
+    yield ExtensionStorageManager.changeFeaturePopupPosition(change);
   }
 });
 
@@ -273,6 +254,23 @@ export const onClearAllActiveIcons = sagaEnhancer(function* onClearAllActiveIcon
 
   // Save the updated activeIcons (now empty) to storage
   yield ExtensionStorageManager.changeLauncherActiveFeature(state.app.launcher.activeIcons);
+});
+
+/** Closes one tool window; the other open windows stay. */
+export const onCloseFeaturePopup = sagaEnhancer(function* onCloseFeaturePopupFn({ payload }: { payload: string }) {
+  yield put(closeLauncherActiveIcon(payload));
+
+  const state = yield select();
+  const { activeIcons } = state.app.launcher;
+
+  // Child popups (note form, element compare and details) belong to the whole panel: they go with the last window
+  if (!activeIcons.length) {
+    yield put(closeNoteForm());
+    yield put(closeElementCompare());
+    yield put(closeElementDetails());
+  }
+
+  yield ExtensionStorageManager.changeLauncherActiveFeature(activeIcons);
 });
 
 export const onChangeMinimizedLauncherPosition = sagaEnhancer(function* changeMinimizedLauncherPositionFn({

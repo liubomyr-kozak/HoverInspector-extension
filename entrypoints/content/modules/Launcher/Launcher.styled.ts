@@ -189,3 +189,7 @@ export const FeaturesGrid = styled.div`
     grid-template-columns: 1fr;
   }
 `;
+/* Same minimum width for both tabs, so the menu does not jump sideways when switching */
+export const MenuTabPane = styled.div`
+  min-width: min(560px, calc(100vw - 48px));
+`;

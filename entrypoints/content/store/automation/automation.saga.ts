@@ -12,6 +12,7 @@ import {
   loadSchedulesWatcher,
   loadTriggersWatcher,
   playScenarioWatcher,
+  playDraftWithGifWatcher,
   resumeExecutionWatcher,
   saveExecutionHistoryWatcher,
   saveFunctionWatcher,
@@ -55,6 +56,7 @@ export function* automationInit() {
   yield takeLatest(startNewRecordingWatcher.actionType, startNewRecordingWatcher);
   yield takeLatest(stopRecordingWatcher.actionType, stopRecordingWatcher);
   yield takeLatest(playScenarioWatcher.actionType, playScenarioWatcher);
+  yield takeLatest(playDraftWithGifWatcher.actionType, playDraftWithGifWatcher);
   yield takeLatest(resumeExecutionWatcher.actionType, resumeExecutionWatcher);
 
   // Editing state management watchers

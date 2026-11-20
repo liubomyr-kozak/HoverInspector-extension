@@ -19,6 +19,8 @@ export interface FloatingModalProps extends Omit<ModalProps, "open"> {
   onModalStateChange?: (state: { x: number; y: number; width: number; height: number }) => void;
   minWidth?: number;
   minHeight?: number;
+  zIndex?: number;
+  onActivate?: () => void;
 }
 
 /**
@@ -41,6 +43,8 @@ export const FloatingModal: FunctionComponent<FloatingModalProps> = (props): Rea
     viewSourceType,
     minWidth,
     minHeight,
+    zIndex,
+    onActivate,
     ...restProps
   } = props;
 
@@ -91,6 +95,8 @@ export const FloatingModal: FunctionComponent<FloatingModalProps> = (props): Rea
         viewSourceType={viewSourceType}
         minWidth={minWidth}
         minHeight={minHeight}
+        zIndex={zIndex}
+        onActivate={onActivate}
       >
         {children}
       </ResizableModal>

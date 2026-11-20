@@ -34,11 +34,13 @@ import {
   selectCurrentSteps,
   selectActiveScenarioId,
   selectScenarios,
+  selectExecuting,
 } from "../../../../store/automation/automation.slice";
 import {
   persistEditingStateWatcher,
   clearEditingStateWatcher,
   saveScenarioWatcher,
+  playDraftWithGifWatcher,
 } from "../../../../store/automation/automation.saga.action";
 import { generateScenarioTitle } from "../utils/recordingUtils";
 
@@ -95,6 +97,7 @@ const AddScenarioForm: React.FC = () => {
   const currentSteps = useSelector(selectCurrentSteps);
   const activeScenarioId = useSelector(selectActiveScenarioId);
   const scenarios = useSelector(selectScenarios);
+  const executing = useSelector(selectExecuting);
   const existingScenario = activeScenarioId ? scenarios[activeScenarioId] : undefined;
 
   // Get modal context for scrolling
@@ -113,6 +116,7 @@ const AddScenarioForm: React.FC = () => {
   // Initialize React Hook Form with the edited scenario's metadata (or a fresh default title)
   const {
     control,
+    getValues,
     handleSubmit,
     reset,
     formState: { errors },
@@ -130,6 +134,15 @@ const AddScenarioForm: React.FC = () => {
       reset(getFormValues(existingScenario));
     }
   }, [activeScenarioId, existingScenario, reset]);
+
+  // Plays the steps as they are now, saved or not, and saves a GIF; while it plays the same button stops it
+  const playWithGif = () => {
+    if (executing) {
+      dispatch(automationActions.setShouldStop(true));
+      return;
+    }
+    dispatch(playDraftWithGifWatcher.getPayload({ title: getValues("title") || "" }));
+  };
 
   const toggleRecordingPause = () => {
     dispatch(automationActions.setRecordingPaused(!recordingPaused));
@@ -405,6 +418,9 @@ const AddScenarioForm: React.FC = () => {
           onCancel={handleCancel}
           onPauseToggle={toggleRecordingPause}
           onSave={saveScenario}
+          onPlayWithGif={playWithGif}
+          isPlaying={executing}
+          hasSteps={currentSteps.length > 0}
         />
       </ScenarioPortalFooterButtons>
 

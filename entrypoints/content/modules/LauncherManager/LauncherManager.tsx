@@ -8,13 +8,15 @@ import { NoteFormPopup } from "../PopupContainer/PageNotes/components/NoteFormPo
 import AutomationUserActionsHandler from "@entrypoints/content/modules/PopupContainer/AutomationScenarios/AutomationUserActionsHandler.tsx";
 import { selectRecording } from "@entrypoints/content/store/automation/automation.slice";
 import { LiveWatcher } from "@entrypoints/content/modules/PopupContainer/LiveWatch/LiveWatcher";
+import { useLiveWatchMinimized } from "@entrypoints/content/modules/PopupContainer/LiveWatch/store";
 import { BodyPortal } from "@entrypoints/shared/components/BodyPortal";
 
 export const LauncherManager: React.FC = () => {
   const { minimizedFeatures = [] } = useSelector((state: any) => state?.app);
   const recording = useSelector(selectRecording);
-  // Calculate isMinimized from minimizedFeatures - no separate source of truth
-  const isMinimized = minimizedFeatures.length > 0;
+  const liveWatchMinimized = useLiveWatchMinimized();
+  // Calculate isMinimized from the minimized tools - no separate source of truth
+  const isMinimized = minimizedFeatures.length > 0 || liveWatchMinimized;
 
   return (
     <>

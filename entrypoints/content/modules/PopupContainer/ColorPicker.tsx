@@ -16,6 +16,7 @@ import {
   HeaderPortalId,
   PortalModalHeaderButtons,
 } from "@entrypoints/content/modules/PopupContainer/AutomationScenarios/components/ScenarioPortalHeaderButtons";
+import type { RootState } from "@entrypoints/content/store/createStore";
 import { INSPECTOR, PICKER } from "@entrypoints/content/modules/Launcher/LauncherIcons.ts";
 import { IconButton } from "@entrypoints/shared/components/IconButton";
 import { tokens } from "@entrypoints/shared/styles/tokens";
@@ -156,7 +157,10 @@ const ColorPicker = () => {
   // Get color history from Redux store
   const colorHistory = useSelector((state: any) => state?.app.colorHistory || []);
 
-  const featurePopupPosition = useSelector((state: any) => state?.app.featurePopupPosition);
+  // Width of this tool's own window (the shared position when it has none saved yet)
+  const windowWidth = useSelector(
+    (state: RootState) => (state.app.featurePopupPositions[PICKER.id] ?? state.app.featurePopupPosition).width,
+  );
 
   // The picker takes a fixed pixel width: follow the panel's real content width (also while it is being
   // resized), so it never overflows a narrow panel
@@ -171,7 +175,7 @@ const ColorPicker = () => {
   }, []);
   const pickerWidth = containerWidth
     ? Math.max(200, containerWidth)
-    : Math.max(220, featurePopupPosition.width - 32 /* padding */ - 15 /* scrollbar */);
+    : Math.max(220, windowWidth - 32 /* padding */ - 15 /* scrollbar */);
 
   const isFirstColor = useRef(true);
 

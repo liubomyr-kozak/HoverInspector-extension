@@ -11,7 +11,7 @@
     "url": "https://github.com/liubomyr-kozak/HoverInspector-extension/issues"
   },
   "private": true,
-  "version": "3.2.3",
+  "version": "3.4.0",
   "type": "module",
   "scripts": {
     "prestart": "wxt prepare",
@@ -40,8 +40,9 @@
     "zip:edge": "wxt zip -b edge",
     "compile": "tsc --noEmit",
     "compile:diff": "bash scripts/tsc-diff.sh",
-    "mcp:build": "vite build --config vite.mcp.config.ts",
+    "mcp:build": "vite build --config vite.mcp.config.ts && vite build --config vite.cli.config.ts",
     "mcp:start": "node dist/mcp-server/hover-inspector-mcp.mjs",
+    "cli": "node dist/mcp-server/hover-inspector-cli.mjs",
     "postinstall": "wxt prepare"
   },
   "dependencies": {
@@ -72,6 +73,7 @@
     "dayjs": "^1.11.13",
     "dnd-kit": "^0.0.2",
     "framer-motion": "^12.23.11",
+    "gifenc": "^1.0.3",
     "highlight.js": "^10.7.3",
     "hotkeys-js": "^3.13.10",
     "lodash": "^4.17.21",
